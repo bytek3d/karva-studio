@@ -13,7 +13,7 @@ Kök: depo klasörü (Cargo workspace: `crates/mesh-core`, `src-tauri`).
 | `src-tauri` | `cargo test -p karva-studio` / `cargo build -p karva-studio` | |
 | `src/` (React) | `npm run build` (tsc + vite) | ~5 sn |
 | Uygulamayı aç (geliştirme) | `npm run tauri dev` | arka planda koş |
-| Tek exe (paketsiz) | `npm run tauri build -- --no-bundle` → `target/release/karva-studio.exe` | uzun, arka planda |
+| Tek exe (paketsiz) | `npm run tauri build -- --no-bundle` → `target/release/KarvaStudio.exe` (ad `tauri.windows.conf.json` `mainBinaryName`; crate ve cargo çıktısı `karva-studio`) | uzun, arka planda |
 | Hızlı yayın denemesi | `cargo build --profile fast-release -p karva-studio` | |
 
 Kurallar:
