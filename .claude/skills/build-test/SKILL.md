@@ -28,6 +28,8 @@ Kurallar:
 - CI: `.github/workflows/ci.yml` (üç platform test; `v*` etiketi paketleyip Release yayımlar).
 - Gerçek uygulamayı CDP ile sürerken (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…`) her koşuda ayrı `WEBVIEW2_USER_DATA_FOLDER` ver; zorla kapatılan koşunun klasörü bir süre kilitli kalır (0x800700AA). `KARVA_NO_INTEGRATION=1` Gezgin kaydını atlar.
 
+- Yayından önce GitHub'ın gördüğünü dene: commit'i boş bir klasöre `git clone` et, orada CI'ın komutunu koş (`cargo test -p mesh-core -p karva-studio`). 0.2.1 yerelde geçti ama testin istediği `samples/kutu.stl` depoda olmadığı için CI'da düştü. Testin okuduğu örnekler (`kutu.stl`, `torus_renkli.ply`) depodadır, `samples/` içindeki diğerleri gitmez.
+
 ## Yayın (kullanıcı kuralı: GitHub'a yüklerken Release de yayımlanır)
 1. Sürümü `Cargo.toml` (workspace) ve `package.json`'da birlikte artır, commit et, `main`e al; CI üç platformda yeşil olmalı.
 2. `git tag v<sürüm> && git push origin v<sürüm>` → `.github/workflows/ci.yml` paketleri derler, Release'i taslaksız yayımlar.

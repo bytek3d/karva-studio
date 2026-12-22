@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "karva-shell"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "mesh-core",
  "windows",
@@ -1738,7 +1738,7 @@ dependencies = [
 
 [[package]]
 name = "karva-studio"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "karva-shell",
  "mesh-core",
@@ -1908,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "miniz_oxide 0.8.9",
  "nalgebra",

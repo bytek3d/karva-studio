@@ -12,6 +12,8 @@ Ayrıntı için kodu baştan okumak yerine önce ilgili skill'i yükle:
 
 Ad: görünen ad "Karva Studio" (2026-12-22, önce "3D Craftora"); kayıt defteri/sınıf/klasör kimlikleri "KarvaStudio", uygulama kimliği `com.bytek3d.karvastudio`. Eski "3DCraft"/"3DCraftora" kayıtları açılışta `migrate_legacy`, arayüz verisi `migrate_ui_data` ile taşınır. Crate/exe adı `karva-studio` (önce `craft3d`), eklenti `karva-shell`. Eski adlar yalnız geçiş kodunda kalır (`OLD_NAMES`, `migrate_*`, `hooks.nsh`). Depo: github.com/bytek3d/karva-studio (PolyForm Noncommercial, 2026-12-22; önce MIT).
 
+Yapımcısı ve sahibi: **ByTEK** (logo `assets/bytek-*.png`).
+
 Kurallar: cevaplar kısa ve Türkçe. Dış paket eklemeden önce sor. Bir şey değiştiğinde ilgili skill'i de güncelle.
 
 ## Aşamalar

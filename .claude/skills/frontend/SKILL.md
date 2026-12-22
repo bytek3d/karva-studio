@@ -74,3 +74,4 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Yüzeyden birleştir: `OptionsPanel.tsx` `JoinFaces`; `faces` tıklama sırasıyla gider.
 - Model iki yüzlü çizilir; üstüne çizilen her katman (desen, seçim) da `DoubleSide` olmalı, yoksa yüzleri ters duran dosyada görünmez. Yüz yönüne bağlı işlemden önce çekirdekte `repair::face_outward`.
 - Yüzeyden yatır (`LayFlat`): `restFaces` → `setInteraction({kind:"rest", list, onPick})`, saydam ovaller `scene.showRests`. Eğri bir yüzeye yatırma sağ tık menüsünde (`layFlatFace`).
+- Yapımcı bilgisi: ByTEK. Durum çubuğu ve Ayarlar altı (`MakerLogo`, `ui.tsx`; `src/assets/bytek-{dark,light}.png`, temaya göre `index.css` seçer); exe'de `tauri.conf.json` `publisher`/`copyright`, `Cargo.toml` `authors`, `LICENSE` ilk satır, README "Yapımcı".

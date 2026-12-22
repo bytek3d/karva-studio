@@ -1006,7 +1006,9 @@ export default function App() {
                 {fmt(t.updateNew, { v: update.replace(/^v/, "") })}
               </button>
             )}
-            Karva Studio {version}
+            <span>
+              Karva Studio {version} · <span className="font-semibold text-fg">ByTEK</span>
+            </span>
           </span>
         </footer>
 

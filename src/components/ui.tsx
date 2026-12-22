@@ -1,10 +1,22 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import logo from "../assets/logo.png";
+import bytekDark from "../assets/bytek-dark.png";
+import bytekLight from "../assets/bytek-light.png";
 
 /** Uygulama simgesi (assets/icon-small.svg'den) */
 export function Logo({ size = 28 }: { size?: number }) {
   return <img src={logo} width={size} height={size} alt="" draggable={false} />;
+}
+
+/** Yapımcının logosu; temaya göre koyu ya da açık hali görünür (index.css) */
+export function MakerLogo({ height = 26 }: { height?: number }) {
+  return (
+    <>
+      <img src={bytekDark} height={height} style={{ height }} alt="ByTEK 3D" draggable={false} className="maker-dark" />
+      <img src={bytekLight} height={height} style={{ height }} alt="ByTEK 3D" draggable={false} className="maker-light" />
+    </>
+  );
 }
 
 export function IconButton({

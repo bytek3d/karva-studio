@@ -9,9 +9,10 @@ Bir iş bitince buradan sil ya da "Bitenler"e taşı, tarih yaz. Yeni iş çık�
 Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studio (gizli; ilk kullanılabilir sürümde herkese açılacak, PolyForm Noncommercial, 2026-12-22; önce MIT).
 
 ## 1. Elle denenecekler (kısa)
+- [ ] ByTEK yapımcı yazısı/logosu (2026-12-22) 0.2.2 ile eklendi; kurulum penceresinde ve indirilen exe bilgisinde görülmeli.
 - [ ] **Gezgin küçük resimleri**: Gezgin yeniden başlatılınca küçük resimler Karva Studio DLL'inden ve doğru renklerle gelmeli (eski DLL explorer.exe'de önbellekte kalabilir).
 - [ ] **Slicer'a gönder**: gerçekten bir slicer açılıp dosya yüklenmeli.
-- [ ] **NSIS kurulum/kaldırma**: 0.2.1 paketi kurulup denenmedi; eski "3D Craftora" kurulumunu kaldırıp ayarları taşıdığı da görülmeli. v0.1.x Release'lerini kullanıcı 2026-12-22'de sildi; yerel geçmiş aynı gün tek commit yapıldı (lisans değişti), eskisi yerelde `dist-exe/eski-gecmis.bundle`. Kaldırınca `--uninstall-cleanup` HKCU kayıtlarını silmeli; bu da denenmedi. macOS/Linux paketleri de gerçek makinede açılmadı, paketler imzasız.
+- [ ] **NSIS kurulum/kaldırma**: 0.2.2 paketi kurulup denenmedi; eski "3D Craftora" kurulumunu kaldırıp ayarları taşıdığı da görülmeli. v0.1.x Release'lerini kullanıcı 2026-12-22'de sildi; yerel geçmiş aynı gün tek commit yapıldı (lisans değişti), eskisi yerelde `dist-exe/eski-gecmis.bundle`. Kaldırınca `--uninstall-cleanup` HKCU kayıtlarını silmeli; bu da denenmedi. macOS/Linux paketleri de gerçek makinede açılmadı, paketler imzasız.
 
 - [ ] **2026-12-22 değişikliklerinden elle denenecekler**: döndürme halkasını sürükleme, fırçayla uzun darbe, gerçek (büyük) modelde desen ve duvar kalınlığı süresi, katmanlarda çoklu model.
 - [ ] Taramadan katı yapay taramalarla denendi; kullanıcının gerçek taramasıyla denenmedi. LAS/LAZ ve E57 okunmaz. Çok ince levhalar ve nokta aralığından küçük ayrıntılar kaybolur; XYZ/PCD için Gezgin önizlemesi yok.
@@ -70,5 +71,5 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-22 (2): desen yarıkları giderildi (yeniden örme artık katlamıyor), tek parça sarma, desen arama, ayar başına sıfırlama, SVG sınırı kalktı, kaynaştırma/yazı/delik kendisi onarıyor. Bilinen: bütün saksıda ince desen önizlemesi 14-16 sn.
 - 2026-12-22 (3): yapay zekâ asistanı (kurulu ajanla sohbet, önizlemeli işlemler), dosyalarda "Karva Studio <sürüm>" imzası, renksiz tek model slicer'a STL gider. Açık: Claude Code, Gemini CLI ve Codex ile gerçek deneme.
 - 2026-12-22 (4): düğümlü (manifold olmayan) kenar onarımı, ince duvarı kalınlaştırma, yüzeyden birleştirme, SVG / çizim aracı (tek parça), 30 hazır çizim (çiçek, böcek…), 9 örgü/zincir/halka deseni, dosya yolunu kopyalama, asistanda kurulu bütün ajanlar.
-- 2026-12-22: 0.2.1 yeni depoya yüklendi (yukarıdaki 2026-12-22 işlerinin tamamı).
-- 2026-12-22 (5): ters yüzlü dosyada canlı desen ve doğru yönde kabartma, kesme düzleminde dereceli halkalar, Bambu tarzı Yüzeyden yatır. Ad "Karva Studio" oldu (0.2.1 bu adla ve yeni ikonla çıkar); kurulum eski "3D Craftora" kopyasını `hooks.nsh` PREINSTALL ile kaldırır, gerçek kurulumda denenmedi.
+- 2026-12-22: 0.2.1 yeni depoya yüklendi, CI'da eksik örnek dosya yüzünden düştü, Release çıkmadı; 0.2.2 düzeltti ve ByTEK yapımcı bilgisini ekledi (yukarıdaki 2026-12-22 işlerinin tamamı).
+- 2026-12-22 (5): ters yüzlü dosyada canlı desen ve doğru yönde kabartma, kesme düzleminde dereceli halkalar, Bambu tarzı Yüzeyden yatır. Ad "Karva Studio" oldu (0.2.2 bu adla ve yeni ikonla çıkar); kurulum eski "3D Craftora" kopyasını `hooks.nsh` PREINSTALL ile kaldırır, gerçek kurulumda denenmedi.

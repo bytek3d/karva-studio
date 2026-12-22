@@ -139,11 +139,20 @@ karva-studio/
 └─ samples/             Sentetik deneme modelleri
 ```
 
+## Yapımcı
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bytek-dark.png">
+  <img src="assets/bytek-light.png" height="48" alt="ByTEK 3D">
+</picture>
+
+Karva Studio'nun yapımcısı ve sahibi **ByTEK**'tir ([github.com/bytek3d](https://github.com/bytek3d)). © 2026 ByTEK
+
 ## Lisans
 
 [PolyForm Noncommercial 1.0.0](LICENSE). Kaynak kodu açıktır, **ticari olmayan** kullanım ücretsizdir.
 
 - **Serbest:** kişisel kullanım, hobi, eğitim ve araştırma; kodu değiştirmek ve aynı şartlarla paylaşmak.
-- **İzin gerekir:** programı ya da kodunu satmak, işletmede ya da para kazandıran bir işte kullanmak. Ticari izin için [bytek3d](https://github.com/bytek3d) ile iletişime geçin.
+- **İzin gerekir:** programı ya da kodunu satmak, işletmede ya da para kazandıran bir işte kullanmak. Ticari izin için [ByTEK](https://github.com/bytek3d) ile iletişime geçin.
 
 Bu özet bilgi içindir, geçerli olan [LICENSE](LICENSE) metnidir. Kullanılan üçüncü taraf paketler kendi lisanslarıyla dağıtılır.

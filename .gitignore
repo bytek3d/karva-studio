@@ -7,4 +7,6 @@ dist-exe/
 .DS_Store
 Thumbs.db
 .vscode/
-/samples/
+/samples/*
+!/samples/kutu.stl
+!/samples/torus_renkli.ply

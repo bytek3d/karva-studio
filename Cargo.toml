@@ -3,9 +3,10 @@ resolver = "2"
 members = ["crates/mesh-core", "crates/shell-ext", "src-tauri"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
+authors = ["ByTEK"]
 
 # unwind: komutlardaki panik yakalanır, hata mesajı olur; abort programı sessizce kapatırdı
 [profile.release]

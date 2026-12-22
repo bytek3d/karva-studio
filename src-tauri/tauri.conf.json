@@ -29,7 +29,8 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg", "deb", "appimage"],
-    "publisher": "bytek3d",
+    "publisher": "ByTEK",
+    "copyright": "© 2026 ByTEK",
     "category": "GraphicsAndDesign",
     "shortDescription": "3B dosya önizleme ve düzenleme",
     "licenseFile": "../LICENSE",

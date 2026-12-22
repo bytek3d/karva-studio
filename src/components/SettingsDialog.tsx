@@ -6,7 +6,7 @@ import { fmt, useT } from "../lib/i18n";
 import { autoCheck, checkUpdate, setAutoCheck } from "../lib/update";
 import { SELECT_MAX, SELECT_MIN, selectLimit, setSelectLimit } from "../lib/limits";
 import { Slider } from "./controls";
-import { Button, Spinner } from "./ui";
+import { Button, MakerLogo, Spinner } from "./ui";
 
 /** Arayüzde STEP tek seçenek; arka uca "step" ve "stp" birlikte gider */
 const TYPES: { label: string; exts: string[] }[] = [
@@ -276,6 +276,14 @@ export function SettingsDialog({
             <p className="mt-4 text-[11.5px] text-muted">{t.thumbCacheNote}</p>
           </>
         )}
+        <div className="mt-4 flex items-center gap-4 rounded-xl border border-line bg-panel2/50 p-3">
+          <MakerLogo />
+          <div className="min-w-0 text-[12px] leading-snug text-muted">
+            <div className="font-semibold text-fg">Karva Studio {version}</div>
+            <div>{t.madeBy}</div>
+            <div>© 2026 ByTEK · PolyForm Noncommercial 1.0.0</div>
+          </div>
+        </div>
         <div className="mt-5 flex items-center gap-2">
           <button type="button" title={t.logHint} className="mr-auto text-[12px] text-muted underline-offset-2 hover:text-fg hover:underline" onClick={() => api.openLog().catch((e) => notify(String(e), true))}>
             {t.logOpen}
