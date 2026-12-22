@@ -1,0 +1,252 @@
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { Check as Tick, Eye, Minus, Plus, RotateCcw } from "lucide-react";
+import { useT } from "../lib/i18n";
+import { AXES, AXIS_COLORS } from "../lib/tools";
+import type { MeshStats, Vec3 } from "../lib/api";
+
+/** Ayar panelinin ortak denetimleri ve kancaları */
+
+// ---------------------------------------------------------------- küçük denetimler
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <span className="text-[12px] whitespace-nowrap text-muted">{label}</span>
+      <div className="flex min-w-0 items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+/** Paneldeki, varsayılanı bilinen ayarlar: başlıktaki "Varsayılana dön" hepsini buradan sıfırlar */
+export interface Defaults {
+  items: Map<string, () => void>;
+  sync: () => void;
+}
+export const DefaultsContext = createContext<Defaults | null>(null);
+
+const same = (a: unknown, b: unknown) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : Object.is(a, b));
+
+/** Değer varsayılandan farklıysa küçük sıfırlama düğmesi. `def` verilmezse hiç çıkmaz */
+export function useReset<V>(label: string, value: V, def: V | undefined, onChange: (v: V) => void): ReactNode {
+  const t = useT();
+  const id = useId();
+  const hub = useContext(DefaultsContext);
+  const changed = def !== undefined && !same(value, def);
+  const back = useLatest(() => onChange(def as V));
+  useEffect(() => {
+    if (!hub || !changed) return;
+    hub.items.set(id, () => back.current());
+    hub.sync();
+    return () => {
+      hub.items.delete(id);
+      hub.sync();
+    };
+  }, [hub, changed, id, back]);
+  if (!changed) return null;
+  return (
+    <button type="button" title={t.resetOne} aria-label={`${t.resetOne}: ${label}`} onClick={() => back.current()} className="grid h-5 w-5 shrink-0 place-items-center rounded text-warn transition hover:bg-panel2 hover:text-fg">
+      <RotateCcw size={12} />
+    </button>
+  );
+}
+
+export function Check({ label, value, onChange, def }: { label: string; value: boolean; onChange: (v: boolean) => void; def?: boolean }) {
+  const reset = useReset(label, value, def, onChange);
+  return (
+    <div className="flex min-h-5 w-full items-center gap-1 text-[12px]">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} className="accent-[var(--color-accent)]" />
+        {label}
+      </label>
+      {reset}
+    </div>
+  );
+}
+
+export function Num({ value, onChange, step = 1, label, onEnter, def }: { value: number; onChange: (v: number) => void; step?: number; label: string; onEnter?: () => void; def?: number }) {
+  const reset = useReset(label, value, def, onChange);
+  return (
+    <>
+    {reset}
+    <input
+      type="number"
+      aria-label={label}
+      value={Number.isFinite(value) ? +value.toFixed(2) : 0}
+      step={step}
+      onChange={(e) => {
+        const v = parseFloat(e.target.value);
+        if (Number.isFinite(v)) onChange(v);
+      }}
+      onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
+      className="h-7 w-[68px] rounded border border-line bg-panel2 px-1.5 text-fg tabular-nums outline-none focus:border-accent"
+    />
+    </>
+  );
+}
+
+export function Slider({ label, value, onChange, min, max, step, unit = "", nudge, def }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; unit?: string; /** verilirse sağda bu kadar azaltıp artıran düğmeler çıkar */ nudge?: number; def?: number }) {
+  const reset = useReset(label, value, def, onChange);
+  const move = (d: number) => onChange(Math.min(max, Math.max(min, +(value + d).toFixed(3))));
+  const button = (d: number, Icon: typeof Plus) => (
+    <button type="button" aria-label={`${label} ${d > 0 ? "+" : "−"}${Math.abs(d)}`} title={`${d > 0 ? "+" : "−"}${Math.abs(d)}${unit}`} disabled={d > 0 ? value >= max : value <= min} onClick={() => move(d)} className="grid h-5 w-5 place-items-center rounded border border-line bg-panel2 text-muted transition hover:border-accent hover:text-fg disabled:opacity-40">
+      <Icon size={12} />
+    </button>
+  );
+  return (
+    <div className="w-full">
+      <div className="flex items-center justify-between text-[12px]">
+        <span className="flex h-5 items-center gap-1 text-muted">
+          {label}
+          {reset}
+        </span>
+        <span className="flex items-center gap-1 text-fg tabular-nums">
+          <span className="mr-1">
+            {+value.toFixed(step < 1 ? 2 : 0)}
+            {unit}
+          </span>
+          {nudge && button(-nudge, Minus)}
+          {nudge && button(nudge, Plus)}
+        </span>
+      </div>
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} className="block w-full accent-[var(--color-accent)]" />
+    </div>
+  );
+}
+
+export function Seg<V extends string | number>({ value, options, onChange, def, label = "" }: { value: V | null; options: { v: V; label: string }[]; onChange: (v: V) => void; def?: V; label?: string }) {
+  const reset = useReset<V | null>(label, value, def, (v) => onChange(v as V));
+  const seg = (
+    <div className="flex flex-wrap rounded border border-line bg-panel2 p-0.5">
+      {options.map((o) => (
+        <button
+          key={String(o.v)}
+          type="button"
+          onClick={() => onChange(o.v)}
+          className={`h-6 flex-1 rounded-sm px-2 text-[12px] whitespace-nowrap font-medium transition ${value === o.v ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+  return def === undefined ? (
+    seg
+  ) : (
+    <div className="flex items-center gap-1">
+      {seg}
+      {reset}
+    </div>
+  );
+}
+
+/** Şeritteki gibi altı çizgili sekmeler: tek satır, panelin enine yayılır */
+export function Tabs<V extends string>({ value, options, onChange }: { value: V | null; options: { v: V; label: string }[]; onChange: (v: V) => void }) {
+  return (
+    <div role="group" className="flex w-full flex-wrap justify-between border-b border-line">
+      {options.map((o) => (
+        <button
+          key={o.v}
+          type="button"
+          aria-pressed={value === o.v}
+          onClick={() => onChange(o.v)}
+          className={`-mb-px h-7 border-b-2 px-1.5 text-[12px] font-medium whitespace-nowrap transition ${value === o.v ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function XYZ({ v, set, step = 1, onEnter }: { v: Vec3; set: (i: number, x: number) => void; step?: number; onEnter?: () => void }) {
+  return (
+    <div className="flex gap-2">
+      {AXES.map((a, i) => (
+        <div key={a} className="flex items-center gap-1">
+          <span className={`text-[11px] font-bold ${AXIS_COLORS[i]}`}>{a}</span>
+          <Num label={a} value={v[i]} step={step} onChange={(x) => set(i, x)} onEnter={onEnter} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SmallBtn({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="h-7 rounded border border-line bg-panel2 px-2 text-[12px] font-medium whitespace-nowrap text-fg transition hover:border-accent/60 disabled:opacity-40"
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Apply({ onClick, disabled, label, note }: { onClick: () => void; disabled?: boolean; /** boşsa "Önizle": sonuç önce gösterilir */ label?: string; note?: string }) {
+  const t = useT();
+  return (
+    // uzun panelde de hep görünsün: kaydırma alanının altına yapışır
+    <div className="sticky -bottom-3 z-10 w-full bg-panel py-2">
+      <button type="button" data-apply disabled={disabled} onClick={onClick} className="flex h-8 w-full items-center justify-center gap-1.5 rounded bg-accent px-3 font-semibold text-white transition hover:brightness-110 disabled:opacity-40">
+        {label ? <Tick size={14} /> : <Eye size={14} />} {label ?? t.pvBtn}
+      </button>
+      {note && <p className="mt-1 text-center text-[11.5px] leading-4 text-warn">{note}</p>}
+    </div>
+  );
+}
+
+export const SELECT = "h-7 rounded border border-line bg-panel2 px-1.5 text-[12px] text-fg outline-none focus:border-accent";
+
+/** SVG'nin küçük resmi; resim olarak yüklendiği için içindeki betik çalışmaz */
+export const SvgThumb = ({ svg }: { svg: string }) => <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} className="h-full w-full bg-white object-contain" />;
+
+export const Hint = ({ children }: { children: ReactNode }) => <p className="w-full text-[11.5px] leading-4 text-muted">{children}</p>;
+
+export const ZERO: Vec3 = [0, 0, 0];
+export const setAt = (v: Vec3, i: number, x: number) => v.map((o, k) => (k === i ? x : o)) as Vec3;
+export const dimsOf = (s: MeshStats) => [0, 1, 2].map((i) => s.aabb.max[i] - s.aabb.min[i]) as Vec3;
+
+/** Son değeri okuyan ref: sahneye bir kez verilen geri çağrılar eski `run`'ı tutmasın */
+export function useLatest<V>(v: V) {
+  const r = useRef(v);
+  r.current = v;
+  return r;
+}
+
+/** Photoshop'taki gibi [ ve ] fırçayı küçültüp büyütür */
+export function useBrushKeys(setRadius: (f: (r: number) => number) => void, min: number, max: number) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "[" || e.key === "]") setRadius((r) => Math.min(max, Math.max(min, r * (e.key === "]" ? 1.15 : 1 / 1.15))));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [setRadius, min, max]);
+}
+
+/** Son kullanılan kenar açısı (oturum boyunca) */
+export let lastEdge = 30;
+
+export function EdgeAngle({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const t = useT();
+  return (
+    <div className="w-full" title={t.edgeTip}>
+      <Slider
+        label={t.optEdge}
+        value={value}
+        def={30}
+        min={1}
+        max={89}
+        step={1}
+        unit="°"
+        onChange={(v) => {
+          lastEdge = v;
+          onChange(v);
+        }}
+      />
+    </div>
+  );
+}
+

@@ -1,0 +1,21 @@
+# Karva Studio
+
+Genel 3B dosya önizleme ve basit düzenleme uygulaması (Tauri 2 + React/Three.js arayüz, saf Rust çekirdek). Windows, macOS, Linux.
+Çekirdek saf Rust kalır, C++ eklenmez.
+
+Ayrıntı için kodu baştan okumak yerine önce ilgili skill'i yükle:
+- `build-test`: derleme, test, çalıştırma
+- `mesh-core`: geometri çekirdeği, yeni biçim/işlem ekleme
+- `frontend`: arayüz, komut köprüsü, tema, TR/EN
+- `platform`: platform ayrımı, dosya yöneticisi önizlemesi
+- `roadmap`: yapılacaklar, bilinen sorunlar, sıradaki aşama (bir iş bitince güncelle)
+
+Ad: görünen ad "Karva Studio" (2026-12-22, önce "3D Craftora"); kayıt defteri/sınıf/klasör kimlikleri "KarvaStudio", uygulama kimliği `com.bytek3d.karvastudio`. Eski "3DCraft"/"3DCraftora" kayıtları açılışta `migrate_legacy`, arayüz verisi `migrate_ui_data` ile taşınır. Crate/exe adı `karva-studio` (önce `craft3d`), eklenti `karva-shell`. Eski adlar yalnız geçiş kodunda kalır (`OLD_NAMES`, `migrate_*`, `hooks.nsh`). Depo: github.com/bytek3d/karva-studio (PolyForm Noncommercial, 2026-12-22; önce MIT).
+
+Kurallar: cevaplar kısa ve Türkçe. Dış paket eklemeden önce sor. Bir şey değiştiğinde ilgili skill'i de güncelle.
+
+## Aşamalar
+1. İskelet + görüntüleyici + okuma/yazma (bitti, 2026-12-20)
+2. Dosya yöneticisi önizlemesi (Windows ve Linux bitti; macOS Quick Look kaldı)
+3. Düzenleme araçları (bitti, 2026-12-21)
+4. Paketleme ve CI (ayarlar hazır, denenmedi); güncelleme denetimi bitti (GitHub Releases), uygulama içinden kurma kaldı

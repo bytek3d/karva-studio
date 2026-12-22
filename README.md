@@ -1,0 +1,149 @@
+<img src="assets/icon.png" width="112" alt="">
+
+# Karva Studio
+
+*Karva*, İngilizcede oymak anlamındaki "carve" kelimesinden gelir.
+
+3B baskı yapanlar için hızlı, sade bir **3B dosya önizleme ve düzenleme** uygulaması.
+Modeli açın, kontrol edin, onarın, baskıya hazırlayın ve tek tıkla slicer'a gönderin.
+
+Windows, macOS ve Linux'ta çalışır. Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve dosya yöneticisi eklentisi **saf Rust**'tır, C++ kodu yoktur.
+
+## Özellikler
+
+### Önizleme
+- Hazır görünümler (3D, üst, ön, sağ, sol, arka, alt), tıklanıp sürüklenen yön küpü, üçgen ağ görünümü, yumuşak/düz gölgeleme, tabla ve eksenler, ekran görüntüsü.
+- Yeni sürüm denetimi: açılışta GitHub'daki son yayına bakar, varsa durum çubuğunda gösterir (Ayarlar'dan kapatılabilir).
+- Model bilgisi: boyut, üçgen ve köşe sayısı, alan, hacim, parça sayısı, renk.
+- Baskı kontrolü: su geçirmezlik, açık kenar, manifold olmayan kenar, ters yüz ve bozuk üçgen.
+- Koyu/açık tema, Türkçe/İngilizce arayüz.
+
+### Dosya yöneticisi önizlemesi
+- **Windows:** Gezgin'de küçük resimler ve fareyle üzerine gelince açılan, döndürülebilir 3B önizleme paneli. Panelden "Karva Studio ile aç" ya da "<slicer> ile aç" seçilebilir.
+- **Linux:** freedesktop küçük resim sağlayıcısı (`karva-studio --thumbnail giriş çıkış boyut`).
+- **macOS:** Quick Look eklentisi henüz planlama aşamasında.
+- Hepsi Ayarlar penceresinden açılıp kapatılır, dosya türleri de buradan seçilir.
+
+### Düzenleme araçları
+Araçlar üstteki şerit menüde Giriş, Modelle, Ağ ve onarım, Boya sekmelerine ayrılmıştır. Ayarı olan araç seçilince görüntünün üstünde kendi paneli açılır. Tıklanan model kalın dış hatla gösterilir.
+
+- **Model üzerinde:** taşı, döndür ve ölçekle tutamaçları; sürüklenip eğilebilen kesme düzlemi; oturabileceği yüzeylerin gösterilmesi. Shift adımlı ilerletir.
+- **Sağ tık menüsü:** bu yüzeyi yatır, buradan kes, bu parçayı boya / sil / yalnız bunu tut.
+- **Kısayollar:** V taşı, R döndür, S ölçekle, M aynala, L yatır, C kes, P it/çek, D delik, K şekillendir, T ölç, H içini boşalt, U yumuşat, A alanı boya, B fırça, G parçayı boya, J hazır şekil, I yüzey deseni, Y yazı, Z hamur, X renk değiştir, [ ] fırça boyu, Esc aracı bırak, Ctrl+D çoğalt, Ctrl+A hepsini seç, Delete modeli sil.
+
+Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açılır. Bütün işlemler geri alınabilir: 40 adıma kadar, Ctrl+Z / Ctrl+Y.
+
+| Grup | Araçlar |
+|---|---|
+| Bozuk alan | Bozuk yere tıklayın: çevresinin eğimine göre yeniden örülür. Bozukları bulup tek tek ya da topluca onarma, tek deliği tıklayarak kapatma |
+| Seçim | Fırça, kenarlarla sınırlı alan ya da parça seçimi; seçileni onar, yumuşat, düzleştir, kaldır/göm, yeniden ör, sadeleştir, boya, sil, ayrı model yap |
+| Ağ | Eşit üçgenlerle yeniden örme, tek kapalı gövde olarak baştan katılama ve kalınlaştırma |
+| Taramadan katı | Üçgeni olmayan nokta bulutunu kapalı gövdeye çevirir: her yanı taranmış, altı açık ya da tek yüzlü. Başıboş noktalar atılır, eksikler kapanır, renkler korunur |
+| Hazır şekil | Kutu, silindir, küre, koni, halka, rampa; tablaya ya da tıklanan yere |
+| Onarım | Otomatik onar (kaynak, bozuk yüz, yön, delik, manifold olmayan kenar), delikleri kapat, yüzleri düzelt, küçük parçaları sil, içini dışına çevir |
+| Yüzey | Yumuşat (Taubin), keskinleştir, sadeleştir (QEM), üçgenleri incelt |
+| Tablaya yerleştir | Yüzeyden yatır (modelin oturabileceği yüzeyler saydam gösterilir, tıklanan tablaya gelir), otomatik yönlendir, tablaya indir, tablada ortala |
+| Dönüştür | Taşı, döndür (hızlı ±90°), ölçekle (mm/% ve birim dönüştürme: inç, cm, m), aynala |
+| Kes | Eksene dik ya da eğik düzlemle kes. Kesit kapatılır, delikli kesitler de desteklenir. Alt, üst ya da iki parça yan yana tutulabilir. |
+| Bağlantı | Kesilen parçalara pin, ayrı pin, tırnaklı geçme ya da M2–M8 vida yuvası (plastiğe diş, ısıl insert, somun). Yerler otomatik ya da kesite tıklayarak seçilir. |
+| Çoklu model | Aynı tablaya model ekle (+ ya da sürükle-bırak), tıklayarak seç, çoğalt, tablaya diz, parçalara ayır, birleştir. 3MF'de ayrı nesne olarak kaydedilir. |
+| Malzeme tahmini | %20 dolulukta yaklaşık gram (PLA), bilgi kartında. |
+| Ölçüm | İki nokta arası mesafe, X/Y/Z farkı ve açı; köşe ve kenarlara yapışır. Tek tıkla et kalınlığı. |
+| İçini boşalt | Seçilen duvar kalınlığını bırakıp içini boşaltır; boşaltma deliği yalnız ilk duvardan açılabilir. |
+| Önizleme | Modeli değiştiren araçlar önce sonucu gösterir; Uygula deyince modele işlenir, Vazgeç deyince model olduğu gibi kalır |
+| Katmanlar | Her işlem listede bir katmandır: kapatılır, silinir ya da çift tıklanıp ayarları değiştirilir |
+| Proje dosyası | `.3bc`: model, katmanlar ve ayarları tek dosyada; sonra kaldığınız yerden devam edersiniz |
+| Yüzey deseni | 65 hazır desen ve 30 hazır çizim (çiçek, böcek, hayvan…; sepet örgü, halat, zincir, iç içe halkalar; karbon fiber; 12 araç içi deri/trim dokusu; 10 ahşap: damar, lambri, parke, kütük, kabuk, bambu…; geometrik; taş, deri, dövme metal gibi doğal) ya da kendi SVG'niz; bütün modele, seçilen tarafa (ön, arka, yan, üst…), alana ya da fırçayla seçilen yere kabartma/oyma. Yön (otomatik, yatay, dikey), boyut, derinlik, aralık, açı, doluluk ayarlı, canlı önizlemeli; köşelerde bölünmeden tek parça sarılabilir, desenler adıyla aranır |
+| Bük / Bur | Modeli X, Y ya da Z boyunca burma, bükme, daraltma; canlı önizlemeli |
+| Hamur | Modeli oyun hamuru gibi tutup çekme, uzatıp bükme, şişirme, burma; canlı önizlemeli |
+| Yazı ve parça ekle | Kabartma/oyma yazı ve hazır şekiller; istenirse yüzeyin biçimini alır. Parçanın kendi okları ve halkaları vardır, sonradan çift tıklayıp ya da katmanındaki kalemle yeniden düzenlenir |
+| İnceleme | Kesit görünümü, destek isteyen çıkıntılar, ince duvarlar |
+| İnce duvar | Seçtiğiniz kalınlıktan ince yerleri bulur ve yalnız onları kalınlaştırır |
+| SVG / çizim | Hazır çizimi ya da kendi SVG'nizi tek parça olarak istediğiniz yere kabartır, oyar ya da ayrı model yapar |
+| Yüzeyden birleştir | İki parçayı tıkladığınız yüzeylerden yanaştırıp tek gövde yapar ya da aralarını doldurur |
+| Gövdeler | Üst üste binen gövdeleri kaynaştır, bir modeli diğerinden çıkar, iki modelin kesişimini al |
+| Mesh | Delik del (yuvarlak, kare, altıgen), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
+| Renk | Kenarlarla sınırlı alanı seçip boya (kenar açısı ayarlanır), fırça ile boya (istenirse yalnız tıklanan alanda), parçayı boya, tümünü boya, rengi kaldır (renkler 3MF, PLY, OBJ ve OFF'a yazılır) |
+
+### Asistan (yapay zekâ)
+- Üst çubuktaki yıldız düğmesi sohbet panelini açar: "yüksekliğini 100 mm yap", "ön yüzüne ALİ yaz", "dış yüzüne petek deseni ver" gibi istekleri programın araçlarıyla yapar.
+- Bilgisayarda kurulu ajanı kullanır: Claude (masaüstü uygulamasının içindeki de olur), Gemini CLI, Antigravity ya da Codex. İlk kullanımda gerekirse "Giriş yap" düğmesi çıkar. Anahtar istemez; ajan kendi hesabınızla çalışır, kullanım oradan düşer.
+- Her değişiklik önce önizlenir, siz onaylarsınız (isterseniz kapatılır). İşlemler katman olarak eklenir, geri alınabilir.
+- Yazdıklarınız ile modelin adı, ölçüleri ve katmanları ajanın hizmetine gider; model dosyası gitmez.
+
+### Slicer'a gönderme
+- Kurulu slicer'lar otomatik bulunur (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Creality Print vb.). Sistemin varsayılanı listenin başında gelir.
+- Model değişmediyse özgün dosya gönderilir. Düzenlendiyse geçici bir dosyaya yazılıp o gönderilir: renksiz tek model STL, renkli ya da birden çok model 3MF.
+
+## Desteklenen biçimler
+
+| Biçim | Okuma | Yazma | Renk |
+|---|---|---|---|
+| STL (ikili/ASCII) | ✔ | ✔ | — |
+| OBJ | ✔ | ✔ | ✔ |
+| PLY (ikili/ASCII) | ✔ | ✔ | ✔ |
+| OFF | ✔ | ✔ | ✔ |
+| 3MF (Bambu Studio / OrcaSlicer filament ve boya renkleri dahil) | ✔ | ✔ | ✔ |
+| STEP / STP | ✔ | — | — |
+| Nokta bulutu: PLY, OBJ, XYZ, PTS, ASC, PCD | ✔ | — | ✔ |
+
+## Derleme ve çalıştırma
+
+### Gereksinimler
+- [Rust](https://rustup.rs) (stable) ve [Node.js](https://nodejs.org) 20+
+- Tauri 2 sistem bağımlılıkları: <https://v2.tauri.app/start/prerequisites/>
+  - **Windows:** Visual Studio Build Tools (C++ masaüstü iş yükü) ve WebView2 (Windows 11'de hazır gelir)
+  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+  - **Linux (Debian/Ubuntu):**
+    ```bash
+    sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+    ```
+
+### Komutlar (üç platformda aynı)
+```bash
+npm install                 # arayüz bağımlılıkları
+npm run tauri dev           # geliştirme modunda aç
+npm run tauri build         # paketli sürüm (nsis, dmg/app, deb/AppImage)
+npm run tauri build -- --no-bundle   # yalnız çalıştırılabilir dosya
+```
+
+### Testler
+```bash
+cargo test -p mesh-core     # geometri çekirdeği
+cargo test -p karva-studio       # uygulama arka ucu
+npm run build               # TypeScript denetimi + arayüz derlemesi
+```
+
+## Proje yapısı
+
+```
+karva-studio/
+├─ crates/
+│  ├─ mesh-core/        Saf Rust geometri çekirdeği
+│  │  ├─ io/            STL, OBJ, PLY, OFF, 3MF okuma/yazma
+│  │  ├─ step/          STEP → üçgen ağ (truck)
+│  │  ├─ ops/           Düzenleme: repair, heal, remesh, shapes, smooth, decimate, cut, boolean, connect, imprint, sculpt, transform, color, triangulate
+│  │  ├─ stats.rs       Baskı kontrolü ve ölçüler
+│  │  └─ render.rs      Yazılım çizici (küçük resim ve önizleme paneli)
+│  └─ shell-ext/        Windows Gezgin küçük resim eklentisi (COM DLL, Rust)
+├─ src-tauri/           Tauri uygulaması
+│  └─ src/
+│     ├─ document.rs    Açık belge, kaydetme, geri al/yinele
+│     ├─ edit.rs        Düzenleme komutları
+│     ├─ slicers.rs     Kurulu slicer'ları bulma ve açma
+│     └─ integration/   Gezgin/Linux entegrasyonu, fareyle önizleme ajanı
+├─ src/                 React arayüzü
+│  ├─ components/       Paneller ve pencereler
+│  └─ lib/              Three.js sahnesi, komut köprüsü, TR/EN metinler
+├─ assets/icon.svg      Uygulama simgesi (kaynak; 64 px ve altı icon-small.svg)
+└─ samples/             Sentetik deneme modelleri
+```
+
+## Lisans
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Kaynak kodu açıktır, **ticari olmayan** kullanım ücretsizdir.
+
+- **Serbest:** kişisel kullanım, hobi, eğitim ve araştırma; kodu değiştirmek ve aynı şartlarla paylaşmak.
+- **İzin gerekir:** programı ya da kodunu satmak, işletmede ya da para kazandıran bir işte kullanmak. Ticari izin için [bytek3d](https://github.com/bytek3d) ile iletişime geçin.
+
+Bu özet bilgi içindir, geçerli olan [LICENSE](LICENSE) metnidir. Kullanılan üçüncü taraf paketler kendi lisanslarıyla dağıtılır.

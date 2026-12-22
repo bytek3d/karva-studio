@@ -1,0 +1,393 @@
+import type { Bvh, Prepared } from "./prep";
+import type { Grip } from "./clay";
+import { prepare } from "./prepare";
+import { invoke } from "@tauri-apps/api/core";
+
+export type Format = "stl" | "obj" | "ply" | "off" | "3mf" | "step" | "xyz" | "pcd";
+
+export interface Aabb {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+export interface MeshStats {
+  vertices: number;
+  faces: number;
+  aabb: Aabb;
+  area: number;
+  volume: number;
+  openEdges: number;
+  nonManifoldEdges: number;
+  flippedEdges: number;
+  degenerateFaces: number;
+  shells: number;
+  watertight: boolean;
+  hasColors: boolean;
+}
+
+/** Üçgeni olmayan tarama */
+export const isCloud = (s: MeshStats) => s.faces === 0;
+
+/** Tabladaki model */
+export interface ObjectInfo {
+  name: string;
+  stats: MeshStats;
+}
+
+export interface OpenResult {
+  path: string;
+  name: string;
+  format: Format;
+  fileSize: number;
+  stats: MeshStats;
+  objects: ObjectInfo[];
+  stepBadFaces: number;
+  /** `.3bc` projesi: katmanlar ve kayıtlı araç ayarları gelir */
+  project: boolean;
+  layers: LayerInfo[];
+  ui: unknown;
+}
+
+export interface LaunchInfo {
+  file: string | null;
+  version: string;
+  readExts: string[];
+}
+
+export interface SaveOptions {
+  ascii?: boolean;
+  noColors?: boolean;
+}
+
+/** Arka uçtan gelen ikili ağ (bkz. src-tauri/src/document.rs mesh_buffer) */
+export interface MeshBuffers {
+  positions: Float32Array;
+  indices: Uint32Array;
+  colors: Uint8Array | null;
+  /** renkler yüz başına mı (keskin sınırlı 3MF); değilse köşe başına */
+  faceColors: boolean;
+  /** arka planda hazırlananlar (prepare.ts) */
+  view?: Prepared;
+  bvh?: Bvh;
+}
+
+export const WRITE_FORMATS: { id: Format; label: string; color: boolean; ascii: boolean }[] = [
+  { id: "stl", label: "STL", color: false, ascii: true },
+  { id: "3mf", label: "3MF", color: true, ascii: false },
+  { id: "obj", label: "OBJ", color: true, ascii: false },
+  { id: "ply", label: "PLY", color: true, ascii: true },
+  { id: "off", label: "OFF", color: true, ascii: false },
+];
+
+export const launchInfo = () => invoke<LaunchInfo>("launch_info");
+export const openLog = () => invoke<void>("open_log");
+export const logUi = (text: string) => invoke<void>("log_ui", { text });
+export const openRelease = (tag: string) => invoke<void>("open_release", { tag });
+export const openFile = (path: string) => invoke<OpenResult>("open_file", { path });
+export const meshStats = () => invoke<MeshStats>("mesh_stats");
+export const saveFile = (path: string, format: Format, options: SaveOptions) => invoke<string>("save_file", { path, format, options });
+export const closeFile = () => invoke<void>("close_file");
+
+export const PROJECT_EXT = "3bc";
+export const saveProject = (path: string, ui: unknown) => invoke<string>("save_project", { path, ui });
+
+/** `preview`: uygulanmamış işlemin sonucu (bkz. `previewEdit`) */
+export async function meshBuffers(preview = false): Promise<MeshBuffers> {
+  const buf = await invoke<ArrayBuffer>(preview ? "preview_buffer" : "mesh_buffer");
+  const head = new Uint32Array(buf, 0, 4);
+  const [nv, nf, hasColor] = [head[0], head[1], head[2]];
+  let off = 16;
+  const positions = new Float32Array(buf, off, nv * 3);
+  off += nv * 12;
+  const indices = new Uint32Array(buf, off, nf * 3);
+  off += nf * 12;
+  const faceColors = hasColor === 2;
+  const colors = hasColor ? new Uint8Array(buf, off, (faceColors ? nf : nv) * 4) : null;
+  const b: MeshBuffers = { positions, indices, colors, faceColors };
+  await prepare(b);
+  return b;
+}
+
+export function extOf(path: string): string {
+  const m = /\.([^.\\/]+)$/.exec(path);
+  return m ? m[1].toLowerCase() : "";
+}
+
+export function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+export function stripExt(name: string): string {
+  return name.replace(/\.[^.]+$/, "");
+}
+
+export interface IntegrationStatus {
+  supported: boolean;
+  hoverSupported: boolean;
+  thumbs: boolean;
+  hover: boolean;
+  autostart: boolean;
+  openWith: boolean;
+  exts: string[];
+}
+
+export interface IntegrationSettings {
+  thumbs: boolean;
+  hover: boolean;
+  autostart: boolean;
+  openWith: boolean;
+  exts: string[];
+  lang: string;
+}
+
+export const integrationStatus = () => invoke<IntegrationStatus>("integration_status");
+export const integrationSet = (settings: IntegrationSettings) => invoke<IntegrationStatus>("integration_set", { settings });
+
+export interface Slicer {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export const slicerList = () => invoke<{ slicers: Slicer[]; preferred: string | null }>("slicer_list");
+export const slicerSet = (id: string) => invoke<void>("slicer_set", { id });
+export const slicerOpen = (id: string, path: string) => invoke<void>("slicer_open", { id, path });
+export const sendToSlicer = (id?: string) => invoke<{ slicer: string; path: string; exported: boolean }>("send_to_slicer", { id: id ?? null });
+
+/** Kurulu yapay zekâ ajanları (bkz. src-tauri/src/assistant.rs) */
+export interface Agent {
+  id: string;
+  name: string;
+  /** login: oturum açılmamış; app: yalnız kendi penceresiyle çalışır, kullanılamaz */
+  state: "ready" | "login" | "app";
+}
+export const assistantList = () => invoke<Agent[]>("assistant_list");
+export const assistantLogin = (agent: string) => invoke<void>("assistant_login", { agent });
+export const assistantAsk = (agent: string, prompt: string) => invoke<string>("assistant_ask", { agent, prompt });
+export const assistantStop = () => invoke<void>("assistant_stop");
+
+export type Rgba = [number, number, number, number];
+export type Vec3 = [number, number, number];
+
+export type SculptBrush = "raise" | "carve" | "flatten" | "smooth" | "grab";
+
+/** Kesilen parçalara eklenen bağlantı (bkz. mesh-core ops/connect.rs) */
+export interface Connectors {
+  kind: "pin" | "dowel" | "snap" | "screw";
+  shape: "circle" | "square" | "hex" | "triangle" | "tongue";
+  size: number;
+  depth: number;
+  gap: number;
+  angle: number;
+  hold: "tap" | "insert" | "nut";
+  grip: number;
+  flip: boolean;
+  points: Vec3[];
+}
+
+export interface ConnectorPlan {
+  points: Vec3[];
+  ok: boolean[];
+  outlines: Vec3[][];
+  section: Vec3[];
+  widest: number;
+  screwLength: number;
+}
+
+/** Otomatik onarım adımları (bkz. mesh-core ops/repair.rs); 0 değerli sayı: weld ve smallShells kapalı, maxHole sınırsız */
+export interface RepairOptions {
+  weld: number;
+  clean: boolean;
+  orient: boolean;
+  holes: boolean;
+  maxHole: number;
+  smallShells: number;
+}
+
+export type EditOp =
+  | { op: "move" | "rotate" | "scale"; x: number; y: number; z: number }
+  | { op: "mirror"; axis: number }
+  | { op: "dropToPlate" | "center" | "place" | "autoOrient" | "fixNormals" | "flipAll" | "fillHoles" | "subdivide" | "clearColor" }
+  | { op: "repair"; options: RepairOptions }
+  | { op: "layDir"; dir: Vec3; point: Vec3 }
+  | { op: "layFlatFace" | "removeShell" | "keepShell"; face: number }
+  | { op: "removeSmallShells"; percent: number }
+  /** `keep`: bu açıdan (°) keskin kenarlar yerinde kalır */
+  | { op: "smooth"; iterations: number; strength: number; keep?: number }
+  | { op: "sharpen"; amount: number }
+  | { op: "decimate"; ratio: number }
+  | { op: "cut"; normal: Vec3; offset: number; keep: "below" | "above" | "both"; connectors?: Connectors }
+  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number }
+  | { op: "duplicate"; count: number }
+  | { op: "boolean"; kind: "union" | "subtract" | "intersect"; a: number; b: number | null; keep?: boolean }
+  | { op: "removeObject" | "splitObject" | "mergeObjects" | "arrange" }
+  | { op: "hollow"; wall: number }
+  | { op: "pushPull"; face: number; distance: number }
+  | ({ op: "clay" } & Grip)
+  | { op: "sculpt"; points: Vec3[]; radius: number; strength: number; brush: SculptBrush }
+  | { op: "fillColor"; color: Rgba }
+  | { op: "paint"; points: Vec3[]; radius: number; color: Rgba; limit?: number }
+  | { op: "fillRegion"; faces: number[]; angle: number; color: Rgba }
+  | { op: "fillShell"; face: number; color: Rgba }
+  /** `ranges`: [ilk yüz, adet] çiftleri (bkz. topology.ts toRanges) */
+  | { op: "region"; ranges: [number, number][]; action: RegionAction }
+  | { op: "healAll"; angle: number }
+  | { op: "closeHole"; point: Vec3; flat: boolean }
+  | { op: "remesh"; edge: number }
+  | { op: "solidify"; detail: number; offset: number }
+  | { op: "thicken"; min: number; soft: boolean }
+  | { op: "joinFaces"; faces: number[]; angle: number; fill: boolean; spin: number }
+  /** nokta bulutundan katı; `detail` 0: nokta sıklığına göre */
+  | { op: "reconstruct"; kind: "closed" | "flat" | "relief"; detail: number; smooth: number; clean: boolean; base: number }
+  | ({ op: "addShape" } & Part)
+  /** `ranges` boşsa bütün modele */
+  | { op: "texture"; ranges: [number, number][]; pattern: Pattern }
+  | { op: "deform"; kind: "twist" | "bend" | "taper"; amount: number; dir: number; axis: number };
+
+export type PatternMap = { kind: "box" } | { kind: "cylinder"; center: [number, number]; radius: number } | { kind: "wrap"; center: [number, number]; around: number[]; along: number[]; z0: number; z1: number } | { kind: "flat"; normal: Vec3 };
+
+/** Yüzey deseni (bkz. mesh-core ops/pattern.rs) */
+export interface Pattern {
+  width: number;
+  height: number;
+  data: number[];
+  size: number;
+  gap: number;
+  angle: number;
+  shift: [number, number];
+  stagger: boolean;
+  depth: number;
+  detail: number;
+  mapping: PatternMap;
+  /** X, Y, Z yönüne bakan yüzeylerde çeyrek tur */
+  turn: [boolean, boolean, boolean];
+  /** alan sınırında erime mesafesi (mm) */
+  soften: number;
+  keepEdges: boolean;
+  skipBase: boolean;
+  /** iğne üçgenleri düzelt, işledikten sonra fazla üçgenleri at */
+  clean: boolean;
+  color?: Rgba;
+}
+
+export type ShapeKind = "box" | "cylinder" | "cone" | "sphere" | "torus" | "wedge";
+
+/** Bir harfin kapalı çizgileri (mm) */
+export type GlyphLines = [number, number][][];
+/** ayrı model, pozitif (modele eklenir), negatif (modelden oyulur) */
+export type PartMode = "new" | "add" | "cut";
+
+/** Eklenecek parça (bkz. src-tauri/src/edit.rs) */
+export interface Part {
+  /** null: yazı ya da çizim (`glyphs`) */
+  shape: ShapeKind | null;
+  /** `glyphs` bir SVG çizimidir */
+  drawing?: boolean;
+  glyphs?: GlyphLines[];
+  size: Vec3;
+  sides: number;
+  name: string;
+  mode?: PartMode;
+  color?: Rgba;
+  place?: PartPlace;
+  /** altındaki yüzeyin biçimini alır */
+  wrap?: boolean;
+}
+
+export interface PartPlace {
+  /** tıklanan nokta: parça buna en yakın modele uygulanır */
+  point: Vec3;
+  /** dönme satırları ve kaydırma */
+  rot: [Vec3, Vec3, Vec3];
+  base: Vec3;
+  /** yüzeye oturan parçada sarmadan önceki eğim */
+  turn?: [Vec3, Vec3, Vec3];
+}
+
+export type RegionAction =
+  | { kind: "heal" | "delete" | "flatten" }
+  | { kind: "relax"; strength: number }
+  | { kind: "extrude"; distance: number; straight: boolean }
+  | { kind: "remesh"; edge: number }
+  | { kind: "decimate"; ratio: number }
+  | { kind: "paint"; color: Rgba }
+  | { kind: "separate"; close: boolean };
+
+/** İşlem katmanı (bkz. src-tauri/src/layers.rs) */
+export interface LayerInfo {
+  id: number;
+  /** `EditOp` adı; gövde işlemlerinde türü, dosya eklemede "add" */
+  op: string;
+  target: string | null;
+  /** toplanan ardışık adım (fırça darbesi) sayısı */
+  steps: number;
+  on: boolean;
+  /** yeniden hesapta uygulanamadıysa nedeni */
+  error: string | null;
+}
+
+export interface EditResult {
+  stats: MeshStats;
+  objects: ObjectInfo[];
+  layers: LayerInfo[];
+  /** işlemden sonra seçili model; null: hepsi */
+  selected: number | null;
+  report: {
+    repair?: { welded: number; removedFaces: number; flipped: number; holes: number; shells: number; removedShells: number; untangled: number };
+    count?: number;
+    faces?: [number, number];
+    /** desen sığmadığı için kabalaşan ayrıntı (mm) */
+    detail?: number;
+    /** çözülemeyen yüzey baştan örüldü: ızgara adımı (mm) */
+    rebuilt?: number;
+    /** ince yüzey oranı: önce, sonra */
+    thin?: [number, number];
+  };
+  canUndo: boolean;
+  canRedo: boolean;
+  dirty: boolean;
+}
+
+/** `target`: seçili model; null ise hepsi */
+/** İşlemi belgeye dokunmadan hesaplar; ardından aynı `editMesh` hazır sonucu yerleştirir */
+export const previewEdit = (op: EditOp, target: number | null) => invoke<{ stats: MeshStats; report: EditResult["report"] }>("preview_edit", { op, target });
+export const dropPreview = () => invoke<void>("drop_preview");
+export const editMesh = (op: EditOp, target: number | null) => invoke<EditResult>("edit_mesh", { op, target });
+/** Katmanı açar/kapatır; null siler */
+/** Parçayı düzenlemek için katmanı geçici gizler; `releaseLayer` vazgeçer, `editLayer` değiştirir */
+/** `before`: sonraki katmanlar da gizlenir */
+export const holdLayer = (id: number, before: boolean) => invoke<EditResult>("hold_layer", { id, before });
+export const releaseLayer = () => invoke<EditResult>("release_layer");
+export const editLayer = (id: number, op: EditOp) => invoke<EditResult>("edit_layer", { id, op });
+export const setLayer = (id: number, on: boolean | null) => invoke<EditResult>("set_layer", { id, on });
+/** Süren açma, ekleme ya da düzenlemeyi durdurur; bekleyen komut `CANCELLED` ile reddedilir */
+export const cancelWork = () => invoke<void>("cancel_work");
+export const CANCELLED = "cancelled";
+/** Parçanın yerine konmamış üçgenleri (önizleme) */
+/** Yüzeye oturan parça yerinde, diğerleri başlangıç noktasında gelir */
+export const partMesh = async (part: Part) => new Float32Array(await invoke<ArrayBuffer>("part_mesh", { part }));
+/** Yüz başına et kalınlığı (mm); karşısı açıksa sonsuz */
+export const wallThickness = async () => new Float32Array(await invoke<ArrayBuffer>("wall_thickness"));
+/** Kurulu yazı tiplerinin adları */
+export const fontList = () => invoke<string[]>("font_list");
+export const fontRead = (name: string) => invoke<ArrayBuffer>("font_read", { name });
+/** Bozuk görünen küçük yerlerin yüzleri */
+export const findDefects = (angle: number) => invoke<number[][]>("find_defects", { angle });
+/** Modelin tablaya oturabileceği yüzey: çevresi, dışa bakan yönü, üstündeki bir nokta */
+export interface Rest {
+  outline: Vec3[];
+  dir: Vec3;
+  point: Vec3;
+}
+export const restFaces = (target: number | null) => invoke<Rest[]>("rest_faces", { target });
+/** `dirs` yönlerine bakan yüzler ve köşelerinin alan sınırına uzaklığı (yüz başına 3) */
+export const sideFaces = async (dirs: Vec3[], angle: number, visible: boolean, target: number | null) => {
+  const b = await invoke<ArrayBuffer>("side_faces", { dirs, angle, visible, target });
+  const n = new Uint32Array(b, 0, 1)[0];
+  return { faces: new Uint32Array(b, 4, n), far: new Float32Array(b, 4 + n * 4, n * 3) };
+};
+export const addFiles = (paths: string[]) => invoke<EditResult>("add_files", { paths });
+export const undoRedo = (redo: boolean) => invoke<EditResult>("undo_redo", { redo });
+/** `auto`: yerleri arka uç seçsin (sayı); null ise `connectors.points` denetlenir */
+export const planConnectors = (normal: Vec3, offset: number, connectors: Connectors, auto: number | null, target: number | null) =>
+  invoke<ConnectorPlan>("plan_connectors", { normal, offset, connectors, auto, target });

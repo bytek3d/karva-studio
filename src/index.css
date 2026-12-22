@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/* Tema renkleri: sınıflar (bg-panel, text-muted ...) bu değişkenleri kullanır; açık tema yalnız değişkenleri değiştirir */
+@theme {
+  /* sade, nötr gri yüzeyler + tek yeşil vurgu */
+  --color-bg: #1c1d20;
+  --color-panel: #25272b;
+  --color-panel2: #2d3034;
+  --color-line: #3a3d42;
+  --color-fg: #e6e7e9;
+  --color-muted: #9599a0;
+  --color-accent: #1fa463;
+  --color-accent2: #1fa463;
+  --color-ok: #1fa463;
+  --color-warn: #e5a03a;
+  --color-bad: #e5534b;
+  /* şerit çizimleri: gövde yüzleri (üst, sol, sağ), çizgi, delik */
+  --art-1: #d3d7dd;
+  --art-2: #a4aab3;
+  --art-3: #7b828c;
+  --art-ink: #15171a;
+  --art-line: #c3c8cf;
+  --art-hole: #1b1d21;
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Ubuntu, sans-serif;
+}
+
+html.light {
+  --color-bg: #eceef0;
+  --color-panel: #ffffff;
+  --color-panel2: #f5f6f7;
+  --color-line: #d9dce0;
+  --color-fg: #1f2226;
+  --color-muted: #676c74;
+  --color-accent: #138a50;
+  --color-accent2: #138a50;
+  --color-ok: #138a50;
+  --art-1: #e9ecf0;
+  --art-2: #c3c9d1;
+  --art-3: #9da5af;
+  --art-ink: #3a4048;
+  --art-line: #8d95a0;
+  --art-hole: #4a515b;
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-muted) 40%, transparent) transparent;
+}
+
+/* görüntüleyici zemini: düz, çok hafif dikey geçiş */
+.viewport-bg {
+  background: linear-gradient(180deg, #26282c 0%, #1c1d20 100%);
+}
+html.light .viewport-bg {
+  background: linear-gradient(180deg, #f7f8f9 0%, #e4e6e9 100%);
+}
+
+/* yüzen paneller: düz zemin, ince çizgi (cam/blur yok) */
+.glass {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+}
+
+/* birincil düğme: düz vurgu rengi */
+.brand-gradient {
+  background: var(--color-accent);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}

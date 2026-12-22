@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = ["crates/mesh-core", "crates/shell-ext", "src-tauri"]
+
+[workspace.package]
+version = "0.2.1"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+
+# unwind: komutlardaki panik yakalanır, hata mesajı olur; abort programı sessizce kapatırdı
+[profile.release]
+panic = "unwind"
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+strip = true
+
+# arayüz/pencere bağımlılıkları boyuta göre; geometri kodu opt-level 3
+[profile.release.package."*"]
+opt-level = "s"
+
+[profile.release.package.mesh-core]
+opt-level = 3
+
+[profile.release.package.rayon-core]
+opt-level = 3
+
+# Gezgin eklentisi Gezgin'in içinde çalışır: panik yakalanmalı, unwind kalmalı
+[profile.shell]
+inherits = "release"
+panic = "unwind"
+
+[profile.fast-release]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+[profile.dev]
+opt-level = 1
+debug = 0
+incremental = true
+
+[profile.dev.package.mesh-core]
+opt-level = 3
+
+[profile.test]
+opt-level = 2
+debug = 0

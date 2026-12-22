@@ -1,0 +1,20 @@
+[package]
+name = "mesh-core"
+description = "Karva Studio geometri çekirdeği: 3B dosya okuma/yazma ve ağ işlemleri (saf Rust)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["step"]
+# STEP okuma (truck) ağırdır; Gezgin önizleme DLL'i bunu kapatıp exe'ye devreder
+step = ["dep:truck-stepio", "dep:truck-meshalgo", "dep:nalgebra", "dep:ruststep"]
+
+[dependencies]
+miniz_oxide = "0.8"
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+truck-stepio = { version = "0.3", optional = true }
+truck-meshalgo = { version = "0.4", default-features = false, features = ["tessellation"], optional = true }
+nalgebra = { version = "0.33", optional = true }
+ruststep = { version = "0.4", optional = true }

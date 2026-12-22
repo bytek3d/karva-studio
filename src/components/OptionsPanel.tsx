@@ -1,0 +1,1116 @@
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import * as THREE from "three";
+import { Lock, RotateCcw, Unlock, X } from "lucide-react";
+import { fmt, useT } from "../lib/i18n";
+import { AXES, AXIS_COLORS, hexToRgba, toolById } from "../lib/tools";
+import { isCloud, planConnectors, restFaces, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3 } from "../lib/api";
+import type { ClayKind } from "../lib/clay";
+import type { Hit, SceneView } from "../lib/scene";
+import { fmtNum } from "../lib/format";
+import { ToolArt } from "./ToolArt";
+import { IconButton } from "./ui";
+import { Texture } from "./TexturePanel";
+import { Swatches } from "./Toolbox";
+import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, XYZ, ZERO } from "./controls";
+import { CloseHole, Defects, Heal, Reconstruct, Remesh, Repair, SelectFaces, Solidify } from "./MeshTools";
+import { Deform, Overhang, Section, Thickness } from "./InspectTools";
+import { memoKey, resumedOp } from "../lib/memo";
+import { partKey, Shape, SvgPart, TextPart } from "./PartTools";
+
+// ---------------------------------------------------------------- araç seçenekleri
+
+/** `drag`: model üstü tutamaçla yapıldı (yükleme perdesi ve kamera sığdırma yok) */
+export type RunOp = (op: EditOp, drag?: boolean) => Promise<boolean>;
+
+export interface ToolProps {
+  stats: MeshStats;
+  busy: boolean;
+  run: RunOp;
+  view: () => SceneView | null;
+  color: string;
+  setColor: (c: string) => void;
+  /** seçili model; null: hepsi */
+  target: number | null;
+  /** tabladaki modellerin adları */
+  names: string[];
+  select: (i: number | null) => void;
+  /** sağ tık menüsünden "buradan kes": düzlemin geçeceği nokta */
+  cutAt: Vec3 | null;
+  /** sağ tık menüsünden it/çek ve delik: başlangıç yüzü */
+  toolHit: Hit | null;
+  done: () => void;
+  /** ayar değişti: gösterilen önizleme artık bu ayarın sonucu değil */
+  stale?: () => void;
+}
+
+/** Taşı ve döndür: değer alanları tutamaçla birlikte değişir */
+function MoveRotate({ kind, busy, run, view }: ToolProps & { kind: "move" | "rotate" }) {
+  const t = useT();
+  const [vec, setVec] = useState<Vec3>(ZERO);
+  const go = async (v: Vec3, drag = false) => {
+    const ok = await run({ op: kind, x: v[0], y: v[1], z: v[2] }, drag);
+    setVec(ZERO);
+    return ok;
+  };
+  const latest = useLatest(go);
+  useEffect(() => {
+    view()?.setGizmo({ kind, onChange: setVec, onCommit: (v) => latest.current(v, true) });
+    return () => view()?.setGizmo(null);
+  }, [kind, view, latest]);
+  const idle = busy || vec.every((x) => x === 0);
+  return (
+    <>
+      <Field label={kind === "move" ? t.optOffset : t.optAngles}>
+        <XYZ v={vec} step={kind === "move" ? 1 : 5} set={(i, x) => setVec(setAt(vec, i, x))} onEnter={() => !idle && go(vec)} />
+      </Field>
+      <Apply label={t.apply} disabled={idle} onClick={() => go(vec)} />
+      {kind === "rotate" && (
+        <div className="flex gap-1">
+          {AXES.map((a, i) => (
+            <SmallBtn key={a} disabled={busy} onClick={() => go(setAt(ZERO, i, 90))}>
+              {a} +90°
+            </SmallBtn>
+          ))}
+        </div>
+      )}
+      <Hint>{kind === "move" ? t.hintMove : t.hintRotate}</Hint>
+    </>
+  );
+}
+
+const UNITS: [string, number][] = [
+  ["inç → mm", 25.4],
+  ["cm → mm", 10],
+  ["m → mm", 1000],
+  ["mm → inç", 1 / 25.4],
+];
+
+function Scale({ stats, busy, run, view }: ToolProps) {
+  const t = useT();
+  const dims = dimsOf(stats);
+  const [f, setF] = useState<Vec3>(() => {
+    const o = resumedOp("scale");
+    return o ? [o.x, o.y, o.z] : [1, 1, 1];
+  });
+  const [uniform, setUniform] = useState(() => f[0] === f[1] && f[1] === f[2]);
+  const go = async (v: Vec3, drag = false) => {
+    const ok = await run({ op: "scale", x: v[0], y: v[1], z: v[2] }, drag);
+    if (ok || drag) setF([1, 1, 1]);
+    return ok;
+  };
+  const latest = useLatest(go);
+  useEffect(() => {
+    view()?.setGizmo({ kind: "scale", uniform, onChange: setF, onCommit: (v) => latest.current(v, true) });
+    return () => view()?.setGizmo(null);
+  }, [uniform, view, latest]);
+  const set = (i: number, x: number) => {
+    if (x > 0 && Number.isFinite(x)) setF(uniform ? [x, x, x] : setAt(f, i, x));
+  };
+  const idle = busy || f.every((x) => x === 1);
+  const enter = () => !idle && go(f);
+  return (
+    <>
+      <IconButton icon={uniform ? Lock : Unlock} size={15} label={t.optUniform} active={uniform} onClick={() => setUniform(!uniform)} />
+      <Field label={t.optSize}>
+        <XYZ v={dims.map((d, i) => d * f[i]) as Vec3} step={0.5} set={(i, x) => set(i, x / dims[i])} onEnter={enter} />
+      </Field>
+      <Field label={t.optScalePct}>
+        <XYZ v={f.map((x) => x * 100) as Vec3} set={(i, x) => set(i, x / 100)} onEnter={enter} />
+      </Field>
+      <select
+        aria-label={t.optUnits}
+        value=""
+        onChange={(e) => setF([+e.target.value, +e.target.value, +e.target.value])}
+        className="h-7 rounded border border-line bg-panel2 px-1.5 text-[12px] text-fg"
+      >
+        <option value="" disabled>
+          {t.optUnits}
+        </option>
+        {UNITS.map(([l, x]) => (
+          <option key={l} value={x}>
+            {l}
+          </option>
+        ))}
+      </select>
+      <Apply disabled={idle} onClick={() => go(f)} />
+    </>
+  );
+}
+
+function Cut({ stats, busy, run, view, cutAt, target, done }: ToolProps) {
+  const t = useT();
+  const bb = stats.aabb;
+  const at = cutAt ?? ([0, 1, 2].map((i) => (bb.min[i] + bb.max[i]) / 2) as Vec3);
+  const [from] = useState(() => resumedOp("cut"));
+  const [plane, setPlane] = useState<{ n: Vec3; d: number }>(() => {
+    if (from) return { n: from.normal, d: from.offset };
+    // tıklanan nokta tam üst/alt yüzdeyse Z düzlemi hiçbir şeyi kesmez: içinden geçen en uzun eksene dön
+    const size = dimsOf(stats);
+    const inside = [2, 0, 1].filter((i) => Math.min(at[i] - bb.min[i], bb.max[i] - at[i]) > size[i] * 0.02);
+    const a = inside[0] === 2 || !inside.length ? 2 : inside.reduce((p, i) => (size[i] > size[p] ? i : p));
+    return { n: setAt(ZERO, a, 1), d: at[a] };
+  });
+  const [keep, setKeep] = useState<"below" | "above" | "both">(from?.keep ?? "both");
+  const { n, d } = plane;
+  useEffect(() => {
+    view()?.setCutPlane({ normal: n, offset: d, onChange: (n, d) => setPlane({ n, d }) });
+  }, [n, d, stats, view]);
+  useEffect(() => () => view()?.setCutPlane(null), [view]);
+  // modelin normal yönündeki aralığı
+  const range = (f: (a: number, b: number) => number) => [0, 1, 2].reduce((s, i) => s + f(n[i] * bb.min[i], n[i] * bb.max[i]), 0);
+  const [lo, hi] = [range(Math.min), range(Math.max)];
+  const axis = n.findIndex((x) => x > 0.99999);
+  const conn = useConnectors({ stats, target, view, n, d, room: Math.min(d - lo, hi - d), from: from?.connectors });
+  return (
+    <>
+      <Field label={t.optAxis}>
+        <Seg value={axis < 0 ? null : axis} options={AXES.map((a, i) => ({ v: i, label: a }))} onChange={(a) => setPlane({ n: setAt(ZERO, a, 1), d: at[a] })} />
+      </Field>
+      <Field label={t.optPosition}>
+        <input
+          type="range"
+          aria-label={t.optPosition}
+          min={lo}
+          max={hi}
+          step={(hi - lo) / 500 || 0.01}
+          value={d}
+          onChange={(e) => setPlane({ n, d: parseFloat(e.target.value) })}
+          className="w-32 accent-[var(--color-accent)]"
+        />
+        <Num label={t.optPosition} value={d} step={0.1} onChange={(d) => setPlane({ n, d })} />
+      </Field>
+      <Field label={t.optKeep}>
+        <Seg
+          value={keep}
+          options={[
+            { v: "below", label: t.keepBelow },
+            { v: "above", label: t.keepAbove },
+            { v: "both", label: t.keepBoth },
+          ]}
+          onChange={setKeep}
+        />
+      </Field>
+      {conn.ui}
+      <Apply
+        disabled={busy || d <= lo || d >= hi || conn.blocked}
+        onClick={async () => {
+          if (await run({ op: "cut", normal: n, offset: d, keep, connectors: conn.value })) done();
+        }}
+      />
+    </>
+  );
+}
+
+const SCREWS = [2, 2.5, 3, 4, 5, 6, 8];
+/** Son kullanılan bağlantı ayarı (oturum boyunca) */
+const CONN: Omit<Connectors, "points"> = { kind: "pin", shape: "circle", size: 5, depth: 5, gap: 0.15, angle: 0, hold: "tap", grip: 0, flip: false };
+let lastConn = CONN;
+
+/** Kesme aracının bağlantı bölümü: ayarlar, yer önizlemesi ve model üstünde yerleştirme */
+function useConnectors({ stats, target, view, n, d, room, from }: { from?: Connectors; stats: MeshStats; target: number | null; view: () => SceneView | null; n: Vec3; d: number; room: number }) {
+  const t = useT();
+  const [on, setOn] = useState(!!from);
+  const [c, setC] = useState<typeof lastConn>(from ?? lastConn);
+  // ölçüyü kullanıcı vermediyse kesite göre seçilir
+  const [sized, setSized] = useState(!!from);
+  const [count, setCount] = useState(2);
+  /** null: yerleri arka uç seçer */
+  const [points, setPoints] = useState<Vec3[] | null>(from?.points ?? null);
+  const [plan, setPlan] = useState<ConnectorPlan | null>(null);
+  const set = (x: Partial<typeof c>) => setC((o) => (lastConn = { ...o, ...x }));
+
+  useEffect(() => {
+    if (!on) return setPlan(null);
+    let live = true;
+    const id = window.setTimeout(async () => {
+      try {
+        const p = await planConnectors(n, d, { ...c, points: points ?? [] }, points ? null : count, target);
+        if (!live) return;
+        if (!sized) {
+          setSized(true);
+          if (c.kind === "screw") return set({ depth: Math.max(2, Math.min(8, Math.floor((room - 0.6) * 2) / 2)) });
+          else {
+            const size = Math.min(12, Math.max(2, Math.round(p.widest * 1.6) / 2));
+            return set({ size, depth: Math.max(1, Math.min(size, Math.round((room - 1) * 2) / 2)) });
+          }
+        }
+        setPlan(p);
+      } catch {
+        if (live) setPlan(null);
+      }
+    }, 80);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+  }, [on, n, d, c, points, count, sized, stats]);
+
+  useEffect(() => {
+    const v = view();
+    if (!on || !plan) {
+      v?.setConnectors(null);
+      return;
+    }
+    const long = c.depth + c.gap;
+    const up = c.kind === "screw" ? 0.4 : long;
+    const down = c.kind === "screw" ? c.depth : c.kind === "dowel" ? long : 0.4;
+    v?.setConnectors({
+      normal: n,
+      offset: d,
+      section: plan.section,
+      points: plan.points,
+      outlines: plan.outlines,
+      ok: plan.ok,
+      below: c.flip ? up : down,
+      above: c.flip ? down : up,
+      onAdd: (p) => setPoints([...plan.points, p]),
+      onMove: (i, p) => setPoints(plan.points.map((o, k) => (k === i ? p : o))),
+      onRemove: (i) => setPoints(plan.points.filter((_, k) => k !== i)),
+    });
+    // n, d, c değişince plan da yenilenir
+  }, [on, plan, view]);
+  useEffect(() => () => view()?.setConnectors(null), [view]);
+
+  const kinds: { v: "none" | Connectors["kind"]; label: string }[] = [
+    { v: "none", label: t.connNone },
+    { v: "pin", label: t.connPin },
+    { v: "dowel", label: t.connDowel },
+    { v: "snap", label: t.connSnap },
+    { v: "screw", label: t.connScrew },
+  ];
+  const screw = c.kind === "screw";
+  const num = (label: string, key: "size" | "depth" | "gap" | "angle" | "grip", step: number, min: number) => (
+    <Field label={label}>
+      <Num
+        label={label}
+        value={c[key]}
+        def={key === "size" || key === "depth" ? undefined : CONN[key]}
+        step={step}
+        onChange={(v) => {
+          setSized(true);
+          set({ [key]: Math.max(min, v) });
+        }}
+      />
+    </Field>
+  );
+  const bad = !!plan && plan.ok.some((x) => !x);
+  const ui = (
+    <>
+      <Field label={t.optConnector}>
+        <Seg
+          value={on ? c.kind : "none"}
+          options={kinds}
+          onChange={(k) => {
+            setOn(k !== "none");
+            if (k === "none" || k === c.kind) return;
+            // vida çapı ile pin çapı ayrı ölçüler
+            if ((k === "screw") !== screw) {
+              setSized(false);
+              set({ kind: k, ...(k === "screw" ? { size: 3 } : {}) });
+            } else set({ kind: k });
+          }}
+        />
+      </Field>
+      {!on && <Hint>{t.hintCut}</Hint>}
+      {on && (
+        <div className="flex w-full flex-col gap-2 border-t border-line pt-2.5">
+          {screw ? (
+            <>
+              <Field label={t.connScrew}>
+                <select aria-label={t.optSize} className={SELECT} value={c.size} onChange={(e) => set({ size: +e.target.value })}>
+                  {SCREWS.map((m) => (
+                    <option key={m} value={m}>
+                      M{m}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t.optHold}>
+                <select aria-label={t.optHold} className={SELECT} value={c.hold} onChange={(e) => set({ hold: e.target.value as Connectors["hold"] })}>
+                  <option value="tap">{t.holdTap}</option>
+                  <option value="insert">{t.holdInsert}</option>
+                  <option value="nut">{t.holdNut}</option>
+                </select>
+              </Field>
+            </>
+          ) : (
+            <>
+              {c.kind !== "snap" && (
+                <Field label={t.optShape}>
+                  <select aria-label={t.optShape} title={t.optShape} className={SELECT} value={c.shape} onChange={(e) => set({ shape: e.target.value as Connectors["shape"] })}>
+                    <option value="circle">{t.shapeCircle}</option>
+                    <option value="square">{t.shapeSquare}</option>
+                    <option value="hex">{t.shapeHex}</option>
+                    <option value="triangle">{t.shapeTriangle}</option>
+                    <option value="tongue">{t.shapeTongue}</option>
+                  </select>
+                </Field>
+              )}
+              {num(t.optSize, "size", 0.5, 1)}
+            </>
+          )}
+          {num(t.optDepth, "depth", 0.5, 1)}
+          {num(t.optGap, "gap", 0.05, 0)}
+          {screw && <span title={t.gripTip} className="w-full">{num(t.optGrip, "grip", 1, 0)}</span>}
+          {(c.kind === "snap" || (!screw && c.shape !== "circle")) && num(t.optAngle, "angle", 15, -360)}
+          <Field label={t.optCount}>
+            <Num
+              label={t.optCount}
+              value={plan?.points.length ?? count}
+              def={points ? undefined : 2}
+              onChange={(v) => {
+                setCount(Math.min(20, Math.max(1, Math.round(v))));
+                setPoints(null);
+              }}
+            />
+          </Field>
+          <div className="flex gap-2" title={t.connFlipTip}>
+            <SmallBtn disabled={!points} onClick={() => setPoints(null)}>
+              {t.connAuto}
+            </SmallBtn>
+            <SmallBtn onClick={() => set({ flip: !c.flip })}>{t.connFlip}</SmallBtn>
+          </div>
+          {bad || (plan && !plan.points.length && !points) ? (
+            <span className="text-[12px] text-bad">{bad ? t.connBad : t.connNoFit}</span>
+          ) : (
+            <Hint>
+              {t.connHint}
+              {screw && plan && plan.screwLength > 0 && plan.points.length > 0 && ` ${fmt(t.connLength, { m: c.size, l: Math.floor(plan.screwLength) })}`}
+            </Hint>
+          )}
+        </div>
+      )}
+    </>
+  );
+  return { ui, blocked: on && (!plan || bad || !plan.points.length), value: on && plan?.points.length ? { ...c, points: plan.points } : undefined };
+}
+
+function PushPull({ stats, busy, run, view, toolHit }: ToolProps) {
+  const t = useT();
+  const [from] = useState(() => resumedOp("pushPull"));
+  const [sel, setSel] = useState<{ face: number; point: Vec3; normal: Vec3 } | null>(() => {
+    const h = from ? view()?.faceHit(from.face) : toolHit;
+    return h ? { face: h.face, point: h.point.toArray(), normal: h.normal.toArray() } : null;
+  });
+  const [dist, setDist] = useState(from?.distance ?? 0);
+  const latest = useLatest(run);
+  // kendi işlemimizden sonra seçim kalır; başka değişiklikte (geri al) yüz dizinleri kayar, seçim bırakılır
+  const own = useRef(false);
+  const seen = useRef(stats);
+  useEffect(() => {
+    if (seen.current === stats) return;
+    seen.current = stats;
+    if (!own.current) setSel(null);
+    own.current = false;
+  }, [stats]);
+  const apply = async (v: number) => {
+    if (!sel) return false;
+    own.current = true;
+    const ok = await latest.current({ op: "pushPull", face: sel.face, distance: v });
+    if (ok) {
+      setSel({ ...sel, point: sel.point.map((x, i) => x + sel.normal[i] * v) as Vec3 });
+      setDist(0);
+    } else own.current = false;
+    return ok;
+  };
+  const applyRef = useLatest(apply);
+  useEffect(() => {
+    view()?.setInteraction({ kind: "pick", highlight: true, onPick: (h) => setSel({ face: h.face, point: h.point.toArray(), normal: h.normal.toArray() }) });
+    return () => view()?.setInteraction(null);
+  }, [view]);
+  useEffect(() => {
+    const v = view();
+    v?.setPull(sel && { ...sel, onChange: setDist, onCommit: (x) => applyRef.current(x) });
+    return () => v?.setPull(null);
+  }, [sel, stats, view, applyRef]);
+  const go = () => {
+    if (sel && dist) apply(dist);
+  };
+  return (
+    <>
+      <Field label={t.optDistance}>
+        <Num label={t.optDistance} value={dist} def={0} step={0.5} onChange={setDist} onEnter={go} />
+      </Field>
+      <Apply disabled={busy || !sel || !dist} onClick={go} />
+      <Hint>{t.hintPushPull}</Hint>
+    </>
+  );
+}
+
+/** Metrik vidanın serbest geçiş deliği (mm) */
+const CLEARANCE: Record<string, number> = { M2: 2.4, "M2.5": 2.9, M3: 3.4, M4: 4.5, M5: 5.5, M6: 6.6, M8: 9 };
+
+function Drill({ busy, run, view, toolHit }: ToolProps) {
+  const t = useT();
+  const [from] = useState(() => resumedOp("drill"));
+  const [dia, setDia] = useState(from?.diameter ?? 5);
+  const [mode, setMode] = useState<"through" | "wall" | "blind">(!from || !from.depth ? "through" : from.depth < 0 ? "wall" : "blind");
+  const [depth, setDepth] = useState(from && from.depth > 0 ? from.depth : 5);
+  const [sides, setSides] = useState(from?.sides ?? 0);
+  const [at, setAt] = useState<Hit | null>(() => (from ? { face: 0, point: new THREE.Vector3(...from.point), normal: new THREE.Vector3(...from.normal) } : toolHit));
+  const drill = async (h: Hit) => {
+    if (await run({ op: "drill", point: h.point.toArray(), normal: h.normal.toArray(), diameter: dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides })) setAt(null);
+  };
+  const latest = useLatest(drill);
+  useEffect(() => {
+    view()?.setInteraction({
+      kind: "pick",
+      ring: dia / 2,
+      onPick: (h) => {
+        // ölçü değişirse aynı yerde yeniden önizlenebilsin
+        setAt(h);
+        latest.current(h);
+      },
+    });
+    return () => view()?.setInteraction(null);
+  }, [dia, view, latest]);
+  return (
+    <>
+      <Seg
+        value={sides}
+        options={[
+          { v: 0, label: t.shapeCircle },
+          { v: 4, label: t.shapeSquare },
+          { v: 6, label: t.shapeHex },
+        ]}
+        onChange={setSides}
+      />
+      <Field label={t.optDiameter}>
+        <Num label={t.optDiameter} value={dia} def={5} step={0.5} onChange={(v) => setDia(Math.max(0.2, v))} />
+        <select aria-label={t.optScrewHole} className={SELECT} value={Object.keys(CLEARANCE).find((k) => CLEARANCE[k] === dia) ?? ""} onChange={(e) => setDia(CLEARANCE[e.target.value])}>
+          <option value="" disabled>
+            {t.optScrewHole}
+          </option>
+          {Object.keys(CLEARANCE).map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+      </Field>
+      <Seg
+        value={mode}
+        options={[
+          { v: "through", label: t.optThrough },
+          { v: "wall", label: t.optFirstWall },
+          { v: "blind", label: t.optBlind },
+        ]}
+        onChange={setMode}
+      />
+      {mode === "blind" && (
+        <Field label={t.optDepth}>
+          <Num label={t.optDepth} value={depth} def={5} step={0.5} onChange={(v) => setDepth(Math.max(0.1, v))} />
+        </Field>
+      )}
+      {at && <Apply disabled={busy} onClick={() => drill(at)} />}
+      <Hint>{t.hintDrill}</Hint>
+    </>
+  );
+}
+
+function Duplicate({ busy, run }: ToolProps) {
+  const t = useT();
+  const [count, setCount] = useState(resumedOp("duplicate")?.count ?? 1);
+  const go = () => run({ op: "duplicate", count });
+  return (
+    <>
+      <Field label={t.optCopies}>
+        <Num label={t.optCopies} value={count} def={1} onChange={(v) => setCount(Math.min(100, Math.max(1, Math.round(v))))} onEnter={go} />
+      </Field>
+      <Apply label={t.apply} disabled={busy} onClick={go} />
+      <SmallBtn disabled={busy} onClick={() => run({ op: "arrange" })}>
+        {t.toolArrange}
+      </SmallBtn>
+    </>
+  );
+}
+
+/** İki modelin birleşimi, farkı, kesişimi. Birinci model tabladaki seçimdir. */
+function Bool({ kind, names, target, select, busy, run, done }: ToolProps & { kind: "union" | "subtract" | "intersect" }) {
+  const t = useT();
+  const n = names.length;
+  const a = target ?? 0;
+  /** -1: hepsi (yalnız kaynaştırmada) */
+  const [second, setSecond] = useState(kind === "union" ? -1 : a ? 0 : 1);
+  const [keep, setKeep] = useState(false);
+  const all = kind === "union" && second < 0;
+  const b = second >= 0 && second !== a && second < n ? second : a ? 0 : 1;
+  useEffect(() => {
+    // hangi modelin değişeceği tabladaki seçimle görünsün
+    if (!all && target === null && n > 1) select(0);
+  }, [all, target, n, select]);
+  const list = (skip: number) => names.map((x, i) => i !== skip && <option key={i} value={i}>{`${i + 1}. ${x}`}</option>);
+  const wide = `${SELECT} w-[170px]`;
+  return (
+    <>
+      {n > 1 && (
+        <>
+          {!all && (
+            <Field label={t.optModelA}>
+              <select aria-label={t.optModelA} className={wide} value={a} onChange={(e) => select(+e.target.value)}>
+                {list(-1)}
+              </select>
+            </Field>
+          )}
+          <Field label={kind === "union" ? t.optModelB : kind === "subtract" ? t.optModelCut : t.optModelC}>
+            <select aria-label={t.optModelB} className={wide} value={all ? -1 : b} onChange={(e) => setSecond(+e.target.value)}>
+              {kind === "union" && <option value={-1}>{t.allModels}</option>}
+              {list(a)}
+            </select>
+          </Field>
+          {!all && (
+            <>
+              <Check label={t.optKeepB} value={keep} onChange={setKeep} def={false} />
+              <SmallBtn
+                onClick={() => {
+                  setSecond(a);
+                  select(b);
+                }}
+              >
+                {t.boolSwap}
+              </SmallBtn>
+            </>
+          )}
+        </>
+      )}
+      <Apply
+        disabled={busy}
+        onClick={async () => {
+          if (await run({ op: "boolean", kind, a, b: all || n < 2 ? null : b, keep })) done();
+        }}
+      />
+      <Hint>{kind === "union" ? t.hintUnion : kind === "subtract" ? t.hintSubtract : t.hintIntersect}</Hint>
+    </>
+  );
+}
+
+/** İki parçayı tıklanan yüzeylerinden birleştirir */
+function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
+  const t = useT();
+  const [edge, setEdge] = useState(lastEdge);
+  const [areas, setAreas] = useState<{ seed: number; faces: Set<number> }[]>([]);
+  const [fill, setFill] = useState(false);
+  const [spin, setSpin] = useState(0);
+  useEffect(() => setAreas([]), [stats]);
+  useEffect(() => {
+    const v = view();
+    setAreas((a) => a.map(({ seed }) => ({ seed, faces: v!.regionOf(seed, edge) })));
+    v?.setInteraction({
+      kind: "pick",
+      highlight: true,
+      edge,
+      onPick: (h) => setAreas((a) => (a.some((x) => x.faces.has(h.face)) ? a.filter((x) => !x.faces.has(h.face)) : [...a, { seed: h.face, faces: v.regionOf(h.face, edge) }])),
+    });
+    return () => v?.setInteraction(null);
+  }, [edge, view]);
+  useEffect(() => {
+    const all = new Set<number>();
+    for (const a of areas) for (const f of a.faces) all.add(f);
+    view()?.setPicked(all);
+  }, [areas, view]);
+  useEffect(() => () => view()?.setPicked(null), [view]);
+  return (
+    <>
+      <Seg
+        value={fill ? 1 : 0}
+        options={[
+          { v: 0, label: t.joinMove },
+          { v: 1, label: t.joinFill },
+        ]}
+        onChange={(v) => setFill(v === 1)}
+      />
+      <EdgeAngle value={edge} onChange={setEdge} />
+      {!fill && (
+        <Field label={t.partSpin}>
+          <Num label={t.partSpin} value={spin} def={0} step={15} onChange={setSpin} />
+        </Field>
+      )}
+      <div className="flex w-full items-center justify-between text-[12px]">
+        {fmt(t.joinCount, { n: areas.length })}
+        <SmallBtn disabled={!areas.length} onClick={() => setAreas([])}>
+          {t.measClear}
+        </SmallBtn>
+      </div>
+      <Apply
+        disabled={busy || areas.length < 2}
+        onClick={async () => {
+          if (await run({ op: "joinFaces", faces: areas.map((a) => a.seed), angle: edge, fill, spin: fill ? 0 : spin })) done();
+        }}
+      />
+      <Hint>{areas.length < 2 ? (areas.length ? t.hintJoin2 : t.hintJoin1) : fill ? t.hintJoinFill : t.hintJoinMove}</Hint>
+    </>
+  );
+}
+
+function Hollow({ stats, busy, run }: ToolProps) {
+  const t = useT();
+  const [wall, setWall] = useState(resumedOp("hollow")?.wall ?? 2);
+  const go = () => run({ op: "hollow", wall });
+  return (
+    <>
+      <Field label={t.optWall}>
+        <Num label={t.optWall} value={wall} def={2} step={0.2} onChange={(v) => setWall(Math.max(0.2, v))} onEnter={go} />
+      </Field>
+      <Apply disabled={busy || wall * 2 >= Math.min(...dimsOf(stats))} onClick={go} />
+      <Hint>{t.hintHollow}</Hint>
+    </>
+  );
+}
+
+const Value = ({ label, children }: { label: string; children: ReactNode }) => (
+  <Field label={label}>
+    <b className="text-[13px] whitespace-nowrap text-fg tabular-nums">{children}</b>
+  </Field>
+);
+
+function Measure({ stats, view }: ToolProps) {
+  const t = useT();
+  const [pts, setPts] = useState<Hit[]>([]);
+  // model değişince noktalar geçersiz
+  useEffect(() => setPts([]), [stats]);
+  useEffect(() => {
+    view()?.setInteraction({ kind: "pick", snap: true, onPick: (h) => setPts((p) => (p.length === 1 ? [...p, h] : [h])) });
+    return () => view()?.setInteraction(null);
+  }, [view]);
+  const [a, b] = pts;
+  const wall = a && !b ? view()?.thickness(a) : null;
+  const dist = b && a.point.distanceTo(b.point);
+  const mm = (x: number) => `${fmtNum(x, 2)} mm`;
+  useEffect(() => {
+    const v = view();
+    v?.setMeasure(a ? { points: pts.map((h) => h.point.toArray()), label: dist !== undefined ? mm(dist) : wall ? `${t.measWall}: ${mm(wall)}` : "•" } : null);
+    return () => v?.setMeasure(null);
+  }, [pts, view, dist, wall, t, a]);
+  return (
+    <>
+      {dist !== undefined && (
+        <>
+          <Value label={t.measDistance}>{mm(dist)}</Value>
+          {AXES.map((x, i) => (
+            <Value key={x} label={x}>
+              <span className={AXIS_COLORS[i]}>{fmtNum(Math.abs(b.point.getComponent(i) - a.point.getComponent(i)), 2)}</span>
+            </Value>
+          ))}
+          <Value label={t.measAngle}>{fmtNum((a.normal.angleTo(b.normal) * 180) / Math.PI, 1)}°</Value>
+        </>
+      )}
+      {wall != null && <Value label={t.measWall}>{mm(wall)}</Value>}
+      {a && <SmallBtn onClick={() => setPts([])}>{t.measClear}</SmallBtn>}
+      <Hint>{t.hintMeasure}</Hint>
+    </>
+  );
+}
+
+function Sculpt({ stats, run, view }: ToolProps) {
+  const t = useT();
+  const diag = Math.hypot(...dimsOf(stats)) || 1;
+  const [min, max] = [Math.max(diag / 200, 0.2), Math.max(diag / 3, 1)];
+  const [radius, setRadius] = useState(() => +(diag / 14).toFixed(1) || 1);
+  const [strength, setStrength] = useState(0.4);
+  const [brush, setBrush] = useState<SculptBrush>("raise");
+  const latest = useLatest(run);
+  useEffect(() => {
+    view()?.setInteraction({ kind: "paint", grab: brush === "grab", radius, color: [31, 164, 99], onStroke: (points) => latest.current({ op: "sculpt", points, radius, strength, brush }) });
+  }, [radius, strength, brush, view, latest]);
+  useEffect(() => () => view()?.setInteraction(null), [view]);
+  useBrushKeys(setRadius, min, max);
+  const brushes: { v: SculptBrush; label: string }[] = [
+    { v: "raise", label: t.brushRaise },
+    { v: "carve", label: t.brushCarve },
+    { v: "flatten", label: t.brushFlatten },
+    { v: "smooth", label: t.brushSmooth },
+    { v: "grab", label: t.brushGrab },
+  ];
+  return (
+    <>
+      <Seg value={brush} options={brushes} onChange={setBrush} />
+      <Slider label={t.optRadius} value={radius} def={+(diag / 14).toFixed(1) || 1} onChange={setRadius} min={min} max={max} step={0.1} />
+      {brush !== "grab" && <Slider label={t.optStrength} value={strength} def={0.4} onChange={setStrength} min={0.05} max={1} step={0.05} />}
+      <Hint>{t.hintSculpt}</Hint>
+    </>
+  );
+}
+
+/** Hamur: modelin bir yerini tutup sürükleyerek biçim verir */
+function Clay({ stats, run, view }: ToolProps) {
+  const t = useT();
+  const diag = Math.hypot(...dimsOf(stats)) || 1;
+  const [min, max] = [Math.max(diag / 100, 0.2), Math.max(diag, 1)];
+  const [radius, setRadius] = useState(() => +(diag / 4).toFixed(1) || 1);
+  const [mode, setMode] = useState<ClayKind>("bend");
+  const [linked, setLinked] = useState(true);
+  const latest = useLatest(run);
+  useEffect(() => {
+    view()?.setInteraction({ kind: "clay", mode, radius, linked, onStroke: (g) => latest.current({ op: "clay", ...g }) });
+  }, [radius, mode, linked, view, latest]);
+  useEffect(() => () => view()?.setInteraction(null), [view]);
+  useBrushKeys(setRadius, min, max);
+  const modes: { v: ClayKind; label: string }[] = [
+    { v: "bend", label: t.clayBend },
+    { v: "pull", label: t.clayPull },
+    { v: "inflate", label: t.clayInflate },
+    { v: "twist", label: t.clayTwist },
+  ];
+  return (
+    <>
+      <Seg value={mode} options={modes} onChange={setMode} />
+      <Slider label={t.clayReach} value={radius} def={+(diag / 4).toFixed(1) || 1} onChange={setRadius} min={min} max={max} step={0.1} />
+      <Check label={t.clayLinked} value={linked} onChange={setLinked} def={true} />
+      <Hint>{{ bend: t.hintClayBend, pull: t.hintClayPull, inflate: t.hintClayInflate, twist: t.hintClayTwist }[mode]}</Hint>
+      <Hint>{t.hintClay}</Hint>
+    </>
+  );
+}
+
+/** Kenarlarla sınırlı alanları seçip boyar */
+function FillRegion({ stats, busy, run, view, color, setColor }: ToolProps) {
+  const t = useT();
+  const [edge, setEdge] = useState(lastEdge);
+  /** her alandan tıklanan yüz ve alanın yüzleri */
+  const [areas, setAreas] = useState<{ seed: number; faces: Set<number> }[]>([]);
+  // model değişince yüz numaraları geçersiz
+  useEffect(() => setAreas([]), [stats]);
+  useEffect(() => {
+    const v = view();
+    // açı değişince seçili alanlar aynı yerden yeniden bulunur
+    setAreas((a) => a.map(({ seed }) => ({ seed, faces: v!.regionOf(seed, edge) })));
+    v?.setInteraction({
+      kind: "pick",
+      highlight: true,
+      edge,
+      onPick: (h) => setAreas((a) => (a.some((x) => x.faces.has(h.face)) ? a.filter((x) => !x.faces.has(h.face)) : [...a, { seed: h.face, faces: v.regionOf(h.face, edge) }])),
+    });
+    return () => v?.setInteraction(null);
+  }, [edge, view]);
+  useEffect(() => {
+    const all = new Set<number>();
+    for (const a of areas) for (const f of a.faces) all.add(f);
+    view()?.setPicked(all, color);
+  }, [areas, color, view]);
+  useEffect(() => () => view()?.setPicked(null), [view]);
+  const go = () => run({ op: "fillRegion", faces: areas.map((a) => a.seed), angle: edge, color: hexToRgba(color) });
+  const goRef = useLatest(() => areas.length && !busy && go());
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && goRef.current();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [goRef]);
+  return (
+    <>
+      <Swatches value={color} onChange={setColor} />
+      <EdgeAngle value={edge} onChange={setEdge} />
+      <div className="flex w-full items-center justify-between text-[12px]">
+        {fmt(t.regionCount, { n: areas.length })}
+        <SmallBtn disabled={!areas.length} onClick={() => setAreas([])}>
+          {t.measClear}
+        </SmallBtn>
+      </div>
+      <Apply label={t.paintNow} disabled={busy || !areas.length} onClick={go} />
+      <Hint>{t.hintFillRegion}</Hint>
+    </>
+  );
+}
+
+function Paint({ stats, run, view, color, setColor }: ToolProps) {
+  const t = useT();
+  const diag = Math.hypot(...dimsOf(stats)) || 1;
+  const [min, max] = [Math.max(diag / 400, 0.1), Math.max(diag / 6, 1)];
+  const [radius, setRadius] = useState(() => +(diag / 40).toFixed(1) || 1);
+  const [limit, setLimit] = useState(false);
+  const [edge, setEdge] = useState(lastEdge);
+  const latest = useLatest(run);
+  useEffect(() => {
+    const c = hexToRgba(color);
+    view()?.setInteraction({ kind: "paint", radius, color: [c[0], c[1], c[2]], onStroke: (points) => latest.current({ op: "paint", points, radius, color: c, limit: limit ? edge : undefined }) });
+  }, [color, radius, limit, edge, view, latest]);
+  useEffect(() => () => view()?.setInteraction(null), [view]);
+  useBrushKeys(setRadius, min, max);
+  return (
+    <>
+      <Swatches value={color} onChange={setColor} />
+      <Slider label={t.optRadius} value={radius} def={+(diag / 40).toFixed(1) || 1} onChange={setRadius} min={min} max={max} step={0.1} />
+      <Check label={t.optLimit} value={limit} onChange={setLimit} def={false} />
+      {limit && <EdgeAngle value={edge} onChange={setEdge} />}
+      <Hint>{t.hintPaint}</Hint>
+    </>
+  );
+}
+
+/** Yüzeyden yatır: oturabileceği yüzeyler saydam görünür, tıklanan tablaya gelir */
+function LayFlat({ stats, target, run, view }: ToolProps) {
+  const t = useT();
+  const latest = useLatest(run);
+  const [list, setList] = useState<Rest[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setList(null);
+    setError("");
+    restFaces(target)
+      .then((x) => live && setList(x))
+      .catch((e) => live && setError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [stats, target]);
+  useEffect(() => {
+    view()?.setInteraction({ kind: "rest", list: list ?? [], onPick: ({ dir, point }) => latest.current({ op: "layDir", dir, point }) });
+    return () => view()?.setInteraction(null);
+  }, [list, view, latest]);
+  if (error) return <span className="text-[12px] text-bad">{error}</span>;
+  return <Hint>{!list ? t.working : list.length ? t.hintLayFlat : t.hintNoRest}</Hint>;
+}
+
+/** Tıklanan parçayı boyar */
+function FillShell({ run, view, color, setColor }: ToolProps) {
+  const t = useT();
+  const latest = useLatest(run);
+  useEffect(() => {
+    view()?.setInteraction({ kind: "pick", onPick: (h) => latest.current({ op: "fillShell", face: h.face, color: hexToRgba(color) }) });
+    return () => view()?.setInteraction(null);
+  }, [color, view, latest]);
+  return (
+    <>
+      <Swatches value={color} onChange={setColor} />
+      <Hint>{t.hintFillShell}</Hint>
+    </>
+  );
+}
+
+/** Model üstü etkileşimi olmayan araçlar */
+function Simple({ id, stats, busy, run, color, setColor }: ToolProps & { id: string }) {
+  const t = useT();
+  const [from] = useState(() => ({ shells: resumedOp("removeSmallShells"), smooth: resumedOp("smooth"), sharpen: resumedOp("sharpen"), decimate: resumedOp("decimate") }));
+  const [pct, setPct] = useState(from.shells && from.shells.percent < 100 ? from.shells.percent : 5);
+  const [largest, setLargest] = useState(from.shells?.percent === 100);
+  const [iters, setIters] = useState(from.smooth?.iterations ?? 5);
+  const [strength, setStrength] = useState(from.smooth?.strength ?? 0.5);
+  const [keep, setKeep] = useState(!from.smooth || from.smooth.keep != null);
+  const [edge, setEdge] = useState(from.smooth?.keep ?? lastEdge);
+  const [amount, setAmount] = useState(from.sharpen?.amount ?? 0.6);
+  const [ratio, setRatio] = useState(from.decimate ? Math.round(from.decimate.ratio * 100) : 50);
+  switch (id) {
+    case "mirror":
+      return (
+        <Field label={t.optAxis}>
+          <div className="flex gap-1">
+            {AXES.map((a, i) => (
+              <SmallBtn key={a} disabled={busy} onClick={() => run({ op: "mirror", axis: i })}>
+                {a}
+              </SmallBtn>
+            ))}
+          </div>
+        </Field>
+      );
+    case "removeShells":
+      return (
+        <>
+          {!largest && <Slider label={t.optThreshold} value={pct} def={5} onChange={setPct} min={1} max={90} step={1} unit="%" />}
+          <Check label={t.optKeepLargest} value={largest} onChange={setLargest} def={false} />
+          <Apply disabled={busy} onClick={() => run({ op: "removeSmallShells", percent: largest ? 100 : pct })} />
+        </>
+      );
+    case "smooth":
+      return (
+        <>
+          <Slider label={t.optIterations} value={iters} def={5} onChange={setIters} min={1} max={50} step={1} />
+          <Slider label={t.optStrength} value={strength} def={0.5} onChange={setStrength} min={0.1} max={0.7} step={0.05} />
+          <Check label={t.optKeepEdges} value={keep} onChange={setKeep} def={true} />
+          {keep && <EdgeAngle value={edge} onChange={setEdge} />}
+          <Apply disabled={busy} onClick={() => run({ op: "smooth", iterations: iters, strength, keep: keep ? edge : undefined })} />
+        </>
+      );
+    case "sharpen":
+      return (
+        <>
+          <Slider label={t.optAmount} value={amount} def={0.6} onChange={setAmount} min={0.1} max={2} step={0.05} />
+          <Apply disabled={busy} onClick={() => run({ op: "sharpen", amount })} />
+        </>
+      );
+    case "decimate":
+      return (
+        <>
+          <Slider label={t.optTarget} value={ratio} def={50} onChange={setRatio} min={5} max={95} step={1} unit="%" />
+          <span className="text-[12px] text-muted tabular-nums">
+            {stats.faces.toLocaleString()} → {Math.round((stats.faces * ratio) / 100).toLocaleString()}
+          </span>
+          <Apply disabled={busy} onClick={() => run({ op: "decimate", ratio: ratio / 100 })} />
+          <Hint>{t.hintDecimate}</Hint>
+        </>
+      );
+    case "subdivide":
+      return (
+        <>
+          <span className="text-[12px] text-muted tabular-nums">
+            {stats.faces.toLocaleString()} → {(stats.faces * 4).toLocaleString()}
+          </span>
+          <Apply disabled={busy} onClick={() => run({ op: "subdivide" })} />
+          <Hint>{t.hintSubdivide}</Hint>
+        </>
+      );
+    case "fillHoles":
+      return (
+        <>
+          <Field label={t.openEdges}>{stats.openEdges.toLocaleString()}</Field>
+          <Apply disabled={busy || !stats.openEdges} onClick={() => run({ op: "fillHoles" })} />
+          <Hint>{t.hintFillHoles}</Hint>
+        </>
+      );
+    case "fixNormals":
+    case "flipAll":
+      return (
+        <>
+          <Apply disabled={busy} onClick={() => run({ op: id })} />
+          <Hint>{id === "flipAll" ? t.hintFlipAll : t.hintFixNormals}</Hint>
+        </>
+      );
+    case "fillColor":
+      return (
+        <>
+          <Swatches value={color} onChange={setColor} />
+          <Apply disabled={busy} onClick={() => run({ op: "fillColor", color: hexToRgba(color) })} />
+        </>
+      );
+    default:
+      return null;
+  }
+}
+
+/** Nokta bulutunda da çalışan araçlar */
+const CLOUD_TOOLS = ["move", "rotate", "scale", "mirror", "duplicate", "shape", "section", "reconstruct"];
+
+function Options({ id, ...p }: ToolProps & { id: string }) {
+  const t = useT();
+  if (isCloud(p.stats) && !CLOUD_TOOLS.includes(id)) return <Hint>{t.scanFirst}</Hint>;
+  switch (id) {
+    case "move":
+    case "rotate":
+      return <MoveRotate key={id} kind={id} {...p} />;
+    case "scale":
+      return <Scale {...p} />;
+    case "cut":
+      return <Cut key={`${p.cutAt}/${p.target}`} {...p} />;
+    case "pushPull":
+      return <PushPull key={p.toolHit?.face} {...p} />;
+    case "drill":
+      return <Drill {...p} />;
+    case "duplicate":
+      return <Duplicate {...p} />;
+    case "hollow":
+      return <Hollow {...p} />;
+    case "measure":
+      return <Measure {...p} />;
+    case "clay":
+      return <Clay {...p} />;
+    case "sculpt":
+      return <Sculpt {...p} />;
+    case "union":
+    case "subtract":
+    case "intersect":
+      return <Bool key={id} kind={id} {...p} />;
+    case "fillRegion":
+      return <FillRegion {...p} />;
+    case "paint":
+      return <Paint {...p} />;
+    case "layFlat":
+      return <LayFlat {...p} />;
+    case "fillShell":
+      return <FillShell {...p} />;
+    case "heal":
+      return <Heal {...p} />;
+    case "defects":
+      return <Defects {...p} />;
+    case "closeHole":
+      return <CloseHole {...p} />;
+    case "select":
+      return <SelectFaces {...p} />;
+    case "repair":
+      return <Repair {...p} />;
+    case "remesh":
+      return <Remesh key={p.stats.faces} {...p} />;
+    case "reconstruct":
+      return <Reconstruct {...p} />;
+    case "solidify":
+      return <Solidify {...p} />;
+    case "shape":
+      return <Shape key={`${id}/${partKey()}`} first="new" {...p} />;
+    case "texture":
+      return <Texture {...p} />;
+    case "deform":
+      return <Deform {...p} />;
+    case "section":
+      return <Section {...p} />;
+    case "overhang":
+      return <Overhang {...p} />;
+    case "thickness":
+    case "thicken":
+      return <Thickness {...p} />;
+    case "partAdd":
+      return <Shape key={`${id}/${partKey()}`} first="add" {...p} />;
+    case "partCut":
+      return <Shape key={`${id}/${partKey()}`} first="cut" {...p} />;
+    case "text":
+      return <TextPart key={partKey()} {...p} />;
+    case "svgPart":
+      return <SvgPart key={partKey()} {...p} />;
+    case "joinFaces":
+      return <JoinFaces {...p} />;
+    default:
+      return <Simple id={id} {...p} />;
+  }
+}
+
+/** Panelin ayar kaydı ve "Varsayılana dön": ayarlar tek tek sıfırlanır, model değişmez */
+function useDefaults() {
+  const [any, setAny] = useState(false);
+  const [hub] = useState<Defaults>(() => {
+    const items = new Map<string, () => void>();
+    return { items, sync: () => setAny(items.size > 0) };
+  });
+  const reset = () => {
+    // bir ayar sıfırlanınca başkaları görünebilir; her adım öncekinin sonucunu görmeli
+    for (let round = 0; round < 3 && hub.items.size; round++) for (const id of [...hub.items.keys()]) flushSync(() => hub.items.get(id)?.());
+  };
+  return { any, hub, reset };
+}
+
+/** Seçili aracın ayar paneli: görüntüleyicinin sol üstünde yüzer, araç yokken görünmez */
+export function OptionsPanel({ active, ...p }: ToolProps & { active: string | null }) {
+  const t = useT();
+  const tool = toolById(active);
+  const { any, hub, reset } = useDefaults();
+  if (!tool) return null;
+  return (
+    <section aria-label={t[tool.key]} style={{ "--paint": p.color } as CSSProperties} className="glass absolute top-3 left-3 z-10 flex max-h-[calc(100%-24px)] w-[300px] flex-col rounded-lg shadow-lg">
+      <header className="flex shrink-0 items-center gap-2 border-b border-line py-1 pr-1 pl-3 font-semibold">
+        <ToolArt id={tool.id} size={20} />
+        <span className="min-w-0 flex-1 truncate">{t[tool.key]}</span>
+        {any && (
+          <button
+            type="button"
+            title={t.resetTip}
+            onClick={() => {
+              p.stale?.();
+              reset();
+            }}
+            className="flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11.5px] font-medium whitespace-nowrap text-warn transition hover:bg-panel2 hover:text-fg"
+          >
+            <RotateCcw size={12} /> {t.resetAll}
+          </button>
+        )}
+        <IconButton icon={X} label={`${t.closeTool} (Esc)`} onClick={p.done} />
+      </header>
+      <div
+        className="flex min-h-0 flex-col items-start gap-2.5 overflow-y-auto p-3"
+        onInputCapture={(e) => !(e.target as Element).closest("[data-keep]") && p.stale?.()}
+        onClickCapture={(e) => {
+          const b = (e.target as Element).closest("button");
+          if (b && !b.closest("[data-apply], [data-keep]")) p.stale?.();
+        }}
+      >
+        <DefaultsContext.Provider value={hub}>
+          <Options key={memoKey()} id={tool.id} {...p} />
+        </DefaultsContext.Provider>
+      </div>
+    </section>
+  );
+}

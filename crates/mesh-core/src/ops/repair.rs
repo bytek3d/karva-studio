@@ -1,0 +1,504 @@
+//! Onarım: köşe kaynağı, bozuk/çift yüz temizliği, yüz yönü tutarlılığı, delik kapama, küçük parça silme.
+
+use super::triangulate::{plane_basis, project, triangulate};
+use super::{boundary_loops, transform::face_adjacency};
+use crate::mesh::{cross, len, sub, Mesh};
+use crate::stats::shell_labels;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Debug, Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairReport {
+    pub welded: usize,
+    pub removed_faces: usize,
+    pub flipped: usize,
+    pub holes: usize,
+    /// çözülen düğümlü (ikiden çok yüzlü) kenar
+    pub untangled: usize,
+    pub shells: usize,
+    /// silinen küçük parça
+    pub removed_shells: usize,
+}
+
+/// Otomatik onarımın adımları; kapalı adım atlanır
+#[derive(Serialize, Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RepairOptions {
+    /// bu uzaklıktan (mm) yakın köşeler birleşir; 0: birleştirme
+    pub weld: f32,
+    /// sıfır alanlı ve çift yüzleri sil
+    pub clean: bool,
+    /// yüz yönlerini düzelt
+    pub orient: bool,
+    pub holes: bool,
+    /// yalnız bu genişliğe (mm) kadar olan delikler; 0: hepsi
+    pub max_hole: f32,
+    /// en büyük parçanın bu yüzdesinden küçük parçaları sil; 0: silme
+    pub small_shells: f32,
+}
+
+impl Default for RepairOptions {
+    fn default() -> Self {
+        Self { weld: 1e-3, clean: true, orient: true, holes: true, max_hole: 0.0, small_shells: 0.0 }
+    }
+}
+
+/// `tol` mm'den yakın köşeleri birleştirir; birleşen köşe sayısını döner
+pub fn weld(m: &mut Mesh, tol: f32) -> usize {
+    let tol = tol.max(1e-6);
+    let n = m.vertices.len();
+    let key = |v: &[f32; 3]| ((v[0] / tol).round() as i64, (v[1] / tol).round() as i64, (v[2] / tol).round() as i64);
+    let mut map: HashMap<(i64, i64, i64), u32> = HashMap::with_capacity(n);
+    let mut remap = vec![0u32; n];
+    let mut verts = Vec::with_capacity(n);
+    let mut cols = m.colors.as_ref().map(|_| Vec::with_capacity(n));
+    for (i, v) in m.vertices.iter().enumerate() {
+        let id = *map.entry(key(v)).or_insert_with(|| {
+            verts.push(*v);
+            if let (Some(c), Some(src)) = (cols.as_mut(), m.colors.as_ref()) {
+                c.push(src[i]);
+            }
+            (verts.len() - 1) as u32
+        });
+        remap[i] = id;
+    }
+    let merged = n - verts.len();
+    for f in &mut m.faces {
+        for i in f.iter_mut() {
+            *i = remap[*i as usize];
+        }
+    }
+    m.vertices = verts;
+    m.colors = cols;
+    merged
+}
+
+/// Alanı sıfır, köşesi tekrarlı ve birebir aynı (çift) yüzleri siler
+pub fn remove_degenerate(m: &mut Mesh) -> usize {
+    let before = m.faces.len();
+    let mut seen = HashSet::with_capacity(before);
+    let v = std::mem::take(&mut m.vertices);
+    m.retain_faces(|f| {
+        if f[0] == f[1] || f[1] == f[2] || f[0] == f[2] {
+            return false;
+        }
+        let (a, b, c) = (v[f[0] as usize], v[f[1] as usize], v[f[2] as usize]);
+        if len(cross(sub(b, a), sub(c, a))) < 1e-12 {
+            return false;
+        }
+        let mut k = *f;
+        k.sort_unstable();
+        seen.insert(k)
+    });
+    m.vertices = v;
+    let removed = before - m.faces.len();
+    m.compact();
+    removed
+}
+
+/// Komşu yüzlerin sarımını tutarlı yapar; kapalı parçalarda normaller dışa bakar. Çevrilen yüz sayısı.
+pub fn fix_orientation(m: &mut Mesh) -> usize {
+    let nf = m.faces.len();
+    let opp = crate::topo::opposites(&m.faces);
+    let mut flip = vec![false; nf];
+    let mut comp = vec![u32::MAX; nf];
+    let mut ncomp = 0u32;
+    for s in 0..nf {
+        if comp[s] != u32::MAX {
+            continue;
+        }
+        comp[s] = ncomp;
+        let mut stack = vec![s];
+        while let Some(f) = stack.pop() {
+            for h in f * 3..f * 3 + 3 {
+                let o = opp[h];
+                if o == crate::topo::NONE {
+                    continue; // sınır ya da manifold olmayan kenar: yayılma yok
+                }
+                let g = o as usize / 3;
+                if comp[g] != u32::MAX {
+                    continue;
+                }
+                // tutarlı sarımda ortak kenar iki yüzde zıt yönde dolaşılır
+                let my_dir = crate::topo::forward(&m.faces, h as u32) ^ flip[f];
+                flip[g] = crate::topo::forward(&m.faces, o) == my_dir;
+                comp[g] = ncomp;
+                stack.push(g);
+            }
+        }
+        ncomp += 1;
+    }
+    // parça başına işaretli hacim < 0 ise parçanın tamamını çevir
+    let mut vol = vec![0.0f64; ncomp as usize];
+    for i in 0..nf {
+        let v = crate::stats::signed_volume(m.tri(i));
+        vol[comp[i] as usize] += if flip[i] { -v } else { v };
+    }
+    // başka parçanın içinde ve ona göre ters duran kabuk boşluktur: içe bakmalı
+    let parent = crate::stats::shell_parents(m, &comp, &vol);
+    let mut want = vec![0.0f64; vol.len()];
+    let mut order: Vec<usize> = (0..vol.len()).collect();
+    order.sort_by(|&a, &b| vol[b].abs().total_cmp(&vol[a].abs()));
+    for i in order {
+        want[i] = match parent[i].map(|p| p as usize) {
+            Some(p) if (vol[p] < 0.0) != (vol[i] < 0.0) => -want[p],
+            _ => 1.0,
+        };
+    }
+    let mut count = 0;
+    for (i, f) in m.faces.iter_mut().enumerate() {
+        let fl = flip[i] ^ ((vol[comp[i] as usize] < 0.0) != (want[comp[i] as usize] < 0.0));
+        if fl {
+            f.swap(1, 2);
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Yüzler tutarsızsa ya da kapalı gövde içi dışına dönükse düzeltir; açık yüzeye karışmaz. Yüz sırası değişmez
+pub fn face_outward(m: &mut Mesh) {
+    let s = crate::stats::compute(m);
+    if s.flipped_edges > 0 || (s.watertight && (0..m.faces.len()).map(|f| crate::stats::signed_volume(m.tri(f))).sum::<f64>() < 0.0) {
+        fix_orientation(m);
+    }
+}
+
+/// Bütün yüzlerin yönünü çevirir (içi dışına)
+pub fn flip_all(m: &mut Mesh) {
+    for f in &mut m.faces {
+        f.swap(1, 2);
+    }
+}
+
+/// En çok `max_edges` kenarlı delikleri kapatır; kapatılan delik sayısı
+pub fn fill_holes(m: &mut Mesh, max_edges: usize) -> usize {
+    fill_holes_upto(m, max_edges, f32::INFINITY)
+}
+
+/// Deliğin sınır kutusunun köşegeni (mm)
+fn hole_size(m: &Mesh, lp: &[u32]) -> f32 {
+    extent(&lp.iter().map(|&i| m.vertices[i as usize]).collect::<Vec<_>>())
+}
+
+pub(crate) fn extent(pts: &[[f32; 3]]) -> f32 {
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in pts {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    len(sub(hi, lo))
+}
+
+/// `fill_holes`; `max_size` mm'den geniş delikler açık kalır
+pub fn fill_holes_upto(m: &mut Mesh, max_edges: usize, max_size: f32) -> usize {
+    let loops = boundary_loops(&m.faces);
+    // kapak, deliğin kenarındaki yüzün rengini alır
+    let mut edge_col = HashMap::new();
+    if let Some(c) = &m.face_colors {
+        for (f, &c) in m.faces.iter().zip(c) {
+            for k in 0..3 {
+                edge_col.insert((f[k], f[(k + 1) % 3]), c);
+            }
+        }
+    }
+    let mut filled = 0;
+    for lp in loops {
+        if lp.len() > max_edges.max(3) || (max_size.is_finite() && hole_size(m, &lp) > max_size) {
+            continue;
+        }
+        // kapatan yüzler döngünün tersinde dolaşır
+        let rev: Vec<u32> = lp.iter().rev().copied().collect();
+        let p3: Vec<[f32; 3]> = rev.iter().map(|&i| m.vertices[i as usize]).collect();
+        let (u, v, _) = plane_basis(&p3);
+        let p2: Vec<_> = p3.iter().map(|p| project(*p, u, v)).collect();
+        // izdüşüm Newell normaline göre: çokgen CCW çıkar, üçgenler de CCW (normal = döngü normali)
+        match triangulate(&p2, &[]) {
+            Some(tris) if tris.len() == rev.len() - 2 => {
+                for t in tris {
+                    m.faces.push([rev[t[0]], rev[t[1]], rev[t[2]]]);
+                }
+            }
+            _ => {
+                // düzlemsel olmayan karmaşık delik: ağırlık merkezinden yelpaze
+                let n = rev.len() as f32;
+                let c = p3.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n, a[2] + p[2] / n]);
+                let ci = m.vertices.len() as u32;
+                m.vertices.push(c);
+                if let Some(cols) = m.colors.as_mut() {
+                    let mut acc = [0u32; 4];
+                    for &i in &rev {
+                        for k in 0..4 {
+                            acc[k] += cols[i as usize][k] as u32;
+                        }
+                    }
+                    let k = rev.len() as u32;
+                    cols.push([(acc[0] / k) as u8, (acc[1] / k) as u8, (acc[2] / k) as u8, (acc[3] / k) as u8]);
+                }
+                for i in 0..rev.len() {
+                    m.faces.push([rev[i], rev[(i + 1) % rev.len()], ci]);
+                }
+            }
+        }
+        if let Some(c) = m.face_colors.as_mut() {
+            c.resize(m.faces.len(), edge_col.get(&(lp[0], lp[1])).copied().unwrap_or(crate::mesh::DEFAULT_COLOR));
+        }
+        filled += 1;
+    }
+    filled
+}
+
+/// Yüz sayısı en büyük parçanın `percent` yüzdesinden az olan parçaları siler; silinen parça sayısı.
+/// `percent >= 100` yalnız en büyük parçayı bırakır.
+pub fn remove_small_shells(m: &mut Mesh, percent: f32) -> usize {
+    // boşluklar içinde bulundukları parçayla birlikte sayılır, kalır ya da silinir
+    let labels = solid_labels(m);
+    let mut count: HashMap<u32, usize> = HashMap::new();
+    for f in &m.faces {
+        *count.entry(labels[f[0] as usize]).or_default() += 1;
+    }
+    let Some((&big, &max)) = count.iter().max_by_key(|e| *e.1) else { return 0 };
+    let keep = |l: u32| if percent >= 100.0 { l == big } else { count[&l] as f32 >= max as f32 * percent / 100.0 };
+    let removed = count.keys().filter(|&&l| !keep(l)).count();
+    if removed > 0 {
+        m.retain_faces(|f| keep(labels[f[0] as usize]));
+        m.compact();
+    }
+    removed
+}
+
+/// Köşe başına parça kökü; iç boşluk, içinde bulunduğu parçanın kökünü alır
+fn solid_labels(m: &Mesh) -> Vec<u32> {
+    let mut labels = shell_labels(m);
+    let mut ids: HashMap<u32, u32> = HashMap::new();
+    let mut roots = Vec::new();
+    let shell: Vec<u32> = m
+        .faces
+        .iter()
+        .map(|f| {
+            let l = labels[f[0] as usize];
+            *ids.entry(l).or_insert_with(|| {
+                roots.push(l);
+                roots.len() as u32 - 1
+            })
+        })
+        .collect();
+    let mut vol = vec![0.0f64; roots.len()];
+    for (i, &s) in shell.iter().enumerate() {
+        vol[s as usize] += crate::stats::signed_volume(m.tri(i));
+    }
+    let parent = crate::stats::shell_parents(m, &shell, &vol);
+    let root: HashMap<u32, u32> = (0..roots.len())
+        .filter_map(|i| parent[i].filter(|&p| (vol[p as usize] < 0.0) != (vol[i] < 0.0)).map(|p| (roots[i], roots[p as usize])))
+        .collect();
+    for l in &mut labels {
+        if let Some(&r) = root.get(l) {
+            *l = r;
+        }
+    }
+    labels
+}
+
+/// Baskı için tam onarım: kaynak, temizlik, yön, delik kapama
+pub fn auto_repair(m: &mut Mesh) -> RepairReport {
+    repair_with(m, &RepairOptions::default())
+}
+
+/// Seçilen adımlarla onarım
+pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
+    use crate::cancel::check;
+    let mut r = RepairReport::default();
+    if o.weld > 0.0 {
+        r.welded = weld(m, o.weld);
+        check();
+    }
+    if o.clean {
+        r.removed_faces = remove_degenerate(m);
+        check();
+    }
+    if o.orient {
+        r.flipped = fix_orientation(m);
+        check();
+    }
+    if o.holes {
+        r.holes = fill_holes_upto(m, 100_000, if o.max_hole > 0.0 { o.max_hole } else { f32::INFINITY });
+        check();
+        if r.holes > 0 && o.orient {
+            // kapaklar yeni kenar ekler: yön son bir kez denetlenir
+            r.flipped += fix_orientation(m);
+            check();
+        }
+    }
+    if o.clean && o.holes && super::untangle::tangled(m) > 0 {
+        r.untangled = super::untangle::tangled(m);
+        r.removed_faces += super::untangle::untangle(m, if o.max_hole > 0.0 { o.max_hole } else { f32::INFINITY });
+        check();
+        if o.orient {
+            r.flipped += fix_orientation(m);
+        }
+    }
+    if o.small_shells > 0.0 {
+        r.removed_shells = remove_small_shells(m, o.small_shells);
+    }
+    r.shells = crate::stats::shell_count(m);
+    r
+}
+
+/// Yüz komşuluğu dışa açık (işlemler arası ortak)
+pub fn adjacency(m: &Mesh) -> Vec<Vec<u32>> {
+    face_adjacency(m)
+}
+
+/// Modeli parçalarına ayırır (iç boşluklar parçasıyla kalır), büyükten küçüğe
+pub fn split_solids(m: &Mesh) -> Vec<Mesh> {
+    let labels = solid_labels(m);
+    let mut ids: HashMap<u32, usize> = HashMap::new();
+    let mut faces: Vec<Vec<usize>> = Vec::new();
+    for (i, f) in m.faces.iter().enumerate() {
+        let k = *ids.entry(labels[f[0] as usize]).or_insert_with(|| {
+            faces.push(Vec::new());
+            faces.len() - 1
+        });
+        faces[k].push(i);
+    }
+    faces.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    faces
+        .iter()
+        .map(|list| {
+            // yalnız bu parçanın köşeleri kopyalanır: çok parçalı modelde de hızlı
+            let mut map: HashMap<u32, u32> = HashMap::new();
+            let mut out = Mesh { colors: m.colors.as_ref().map(|_| Vec::new()), ..Default::default() };
+            for &i in list {
+                out.faces.push(m.faces[i].map(|v| {
+                    *map.entry(v).or_insert_with(|| {
+                        out.vertices.push(m.vertices[v as usize]);
+                        if let (Some(o), Some(c)) = (&mut out.colors, &m.colors) {
+                            o.push(c[v as usize]);
+                        }
+                        out.vertices.len() as u32 - 1
+                    })
+                }));
+            }
+            out.face_colors = m.face_colors.as_ref().map(|c| list.iter().map(|&i| c[i]).collect());
+            out
+        })
+        .collect()
+}
+
+/// Yüzeyin `p` noktasına uzaklığının karesi
+pub fn surface_dist2(m: &Mesh, p: [f32; 3]) -> f32 {
+    use rayon::prelude::*;
+    (0..m.faces.len()).into_par_iter().map(|f| super::refine::dist2(p, m.tri(f))).reduce(|| f32::MAX, f32::min)
+}
+
+/// `p`ye en yakın, `n` yönüne bakan yüz ve uzaklığının karesi
+pub fn nearest_face(m: &Mesh, p: [f32; 3], n: [f32; 3]) -> Option<(usize, f32)> {
+    use rayon::prelude::*;
+    (0..m.faces.len())
+        .into_par_iter()
+        .filter(|&f| crate::mesh::dot(m.face_normal(f), n) > 0.9)
+        .map(|f| (f, super::refine::dist2(p, m.tri(f))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Seçilen yüzün parçasını siler; `keep` ise yalnız onu bırakır. Dönen: silinen yüz sayısı
+pub fn split_shell(m: &mut Mesh, face: usize, keep: bool) -> Result<usize, String> {
+    let f = *m.faces.get(face).ok_or("Geçersiz yüz")?;
+    let labels = solid_labels(m);
+    let l = labels[f[0] as usize];
+    let n = m.faces.len();
+    m.retain_faces(|f| (labels[f[0] as usize] == l) == keep);
+    m.compact();
+    Ok(n - m.faces.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::tests::cube;
+    use crate::stats::compute;
+
+    #[test]
+    fn hole_fill_and_orientation() {
+        let mut m = cube();
+        let v0 = compute(&m).volume;
+        // iki yüzü sil (kare delik), bir yüzü ters çevir, bir yüzü çiftle
+        m.faces.remove(0);
+        m.faces.remove(0);
+        m.faces[3].swap(1, 2);
+        let dup = m.faces[4];
+        m.faces.push(dup);
+        let r = auto_repair(&mut m);
+        let s = compute(&m);
+        assert_eq!(r.holes, 1);
+        assert!(r.flipped >= 1);
+        assert_eq!(r.removed_faces, 1);
+        assert!(s.watertight, "{s:?}");
+        assert_eq!(s.flipped_edges, 0);
+        assert!((s.volume - v0).abs() < 1e-3, "{} {}", s.volume, v0);
+    }
+
+    #[test]
+    fn repair_options_skip_steps() {
+        let mut open = cube();
+        open.faces.remove(0);
+        open.faces.remove(0);
+        let off = RepairOptions { weld: 0.0, clean: false, orient: false, holes: false, max_hole: 0.0, small_shells: 0.0 };
+        let mut m = open.clone();
+        let r = repair_with(&mut m, &off);
+        assert_eq!((r.holes, r.flipped, r.removed_faces, m.faces.len()), (0, 0, 0, 10));
+        // delik sınırdan genişse açık kalır
+        let size = hole_size(&open, &boundary_loops(&open.faces)[0]);
+        for (max, n) in [(size * 0.9, 0), (size * 1.1, 1)] {
+            let mut m = open.clone();
+            assert_eq!(repair_with(&mut m, &RepairOptions { max_hole: max, ..Default::default() }).holes, n);
+        }
+    }
+
+    #[test]
+    fn inside_out_is_fixed() {
+        let orig = cube();
+        let mut m = cube();
+        flip_all(&mut m);
+        assert!(crate::mesh::dot(m.face_normal(0), orig.face_normal(0)) < -0.99);
+        assert_eq!(fix_orientation(&mut m), 12);
+        for f in 0..12 {
+            assert!(crate::mesh::dot(m.face_normal(f), orig.face_normal(f)) > 0.99);
+        }
+    }
+
+    #[test]
+    fn small_shells_and_weld() {
+        let mut m = cube();
+        let mut small = cube();
+        crate::ops::transform::scale(&mut small, [0.1, 0.1, 0.1]).unwrap();
+        small.translate([50., 0., 0.]);
+        crate::ops::append(&mut m, &small);
+        // birinci küpü de iki kopya köşeye böl (kaynak testi)
+        let n = m.vertices.len() as u32;
+        m.vertices.push(m.vertices[0]);
+        m.faces[0][0] = n;
+        assert_eq!(weld(&mut m, 1e-3), 1);
+        assert_eq!(remove_small_shells(&mut m, 50.0), 0, "ikisi de 12 yüz");
+        assert_eq!(remove_small_shells(&mut m, 100.0), 1);
+        assert_eq!(m.faces.len(), 12);
+    }
+
+    #[test]
+    fn split_shell_removes_or_keeps() {
+        let mut two = crate::io::tests::cube();
+        let mut b = two.clone();
+        b.translate([100.0, 0.0, 0.0]);
+        let n = two.faces.len();
+        crate::ops::append(&mut two, &b);
+        for keep in [true, false] {
+            let mut m = two.clone();
+            assert_eq!(split_shell(&mut m, 0, keep).unwrap(), n);
+            assert_eq!(m.aabb().min[0] < 50.0, keep);
+        }
+        assert!(split_shell(&mut two, 9999, true).is_err());
+    }
+}
