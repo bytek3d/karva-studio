@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { X, Image, MousePointer2, Power, ExternalLink, Check, Printer, RefreshCw, BoxSelect, Cpu } from "lucide-react";
+import { X, Image, MousePointer2, Power, ExternalLink, Check, Printer, RefreshCw, BoxSelect } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import * as api from "../lib/api";
 import { fmt, useT } from "../lib/i18n";
 import { autoCheck, checkUpdate, setAutoCheck } from "../lib/update";
 import { SELECT_MAX, SELECT_MIN, selectLimit, setSelectLimit } from "../lib/limits";
 import { Slider } from "./controls";
+import { PcPanel } from "./PcPanel";
 import { Button, MakerLogo, Spinner } from "./ui";
 
 /** Arayüzde STEP tek seçenek; arka uca "step" ve "stp" birlikte gider */
@@ -142,7 +143,7 @@ export function SettingsDialog({
   const [busy, setBusy] = useState(false);
   const [slicers, setSlicers] = useState<api.Slicer[] | null>(null);
   const [slicer, setSlicer] = useState("");
-  const [tab, setTab] = useState<"general" | "files">("general");
+  const [tab, setTab] = useState<"general" | "files" | "pc">("general");
 
   useEffect(() => {
     api
@@ -191,7 +192,7 @@ export function SettingsDialog({
         <div className="flex h-11 shrink-0 items-center border-b border-line px-5">
           <h2 className="mr-5 text-base font-semibold">{t.settings}</h2>
           <div role="tablist" className="mr-auto flex h-full">
-            {([["general", t.general], ["files", t.integration]] as const).map(([id, name]) => (
+            {([["general", t.general], ["files", t.integration], ["pc", t.pcTitle]] as const).map(([id, name]) => (
               <button
                 key={id}
                 type="button"
@@ -208,21 +209,11 @@ export function SettingsDialog({
             <X size={18} />
           </button>
         </div>
-        {/* iki sekme aynı hücrede: pencere yüksekliği sekme değişince oynamaz, kaydırma gerekmez */}
+        {/* sekmeler aynı hücrede: pencere yüksekliği sekme değişince oynamaz, kaydırma gerekmez */}
         <div className="grid min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
           <section role="tabpanel" className={`col-start-1 row-start-1 min-w-0 ${tab === "general" ? "" : "invisible"}`}>
             <UpdateRow version={version} onUpdate={onUpdate} />
             <SelectLimitRow />
-            <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5">
-              <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
-                <Cpu size={17} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold">{t.gpuTitle}</div>
-                <div className="mt-0.5 text-[12px] leading-snug text-muted">{/swiftshader|basic render|llvmpipe|software/i.test(gpu) ? t.gpuNone : t.gpuDesc}</div>
-                <div className="mt-1 text-[12px]">{gpu}</div>
-              </div>
-            </div>
             {st?.supported && form && (
               <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5">
                 <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
@@ -297,6 +288,9 @@ export function SettingsDialog({
                 <p className="mt-2.5 text-[11.5px] text-muted">{t.thumbCacheNote}</p>
               </>
             )}
+          </section>
+          <section role="tabpanel" className={`col-start-1 row-start-1 min-w-0 ${tab === "pc" ? "" : "invisible"}`}>
+            <PcPanel active={tab === "pc"} gpu={gpu} slicers={slicers} notify={notify} />
           </section>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-3">

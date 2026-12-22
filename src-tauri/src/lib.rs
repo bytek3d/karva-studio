@@ -6,6 +6,7 @@ mod document;
 mod edit;
 mod fonts;
 mod objects;
+mod pc;
 mod project;
 mod integration;
 mod layers;
@@ -221,6 +222,12 @@ struct SentToSlicer {
     slicer: String,
     path: String,
     exported: bool,
+}
+
+/// Donanım ve gerekli yazılım bilgisi; `measure` ile işlemci hızı da ölçülür (~1 sn)
+#[tauri::command]
+async fn pc_info(measure: bool) -> Result<pc::PcInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || pc::info(measure)).await.map_err(|e| e.to_string())?
 }
 
 /// Kurulu yapay zekâ ajanları
@@ -544,7 +551,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             crash::fatal(&format!("Başlatılamadı: {e}"));

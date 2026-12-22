@@ -149,6 +149,18 @@ export interface Slicer {
   isDefault: boolean;
 }
 
+export interface PcInfo {
+  cpu: string;
+  threads: number;
+  ram: number;
+  ramFree: number;
+  os: string;
+  webview: string;
+  seconds: number | null;
+}
+
+/** Donanım bilgisi; `measure` işlemci hızını da ölçer (~1 sn) */
+export const pcInfo = (measure: boolean) => invoke<PcInfo>("pc_info", { measure });
 export const slicerList = () => invoke<{ slicers: Slicer[]; preferred: string | null }>("slicer_list");
 export const slicerSet = (id: string) => invoke<void>("slicer_set", { id });
 export const slicerOpen = (id: string, path: string) => invoke<void>("slicer_open", { id, path });

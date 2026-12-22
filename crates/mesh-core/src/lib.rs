@@ -1,6 +1,7 @@
 //! Karva Studio geometri çekirdeği (saf Rust).
 //! Uygulama ve Gezgin önizleme eklentisi ortak kullanır.
 
+pub mod bench;
 pub mod cancel;
 pub mod io;
 pub mod mesh;

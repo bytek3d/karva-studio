@@ -14,6 +14,7 @@ Windows, macOS ve Linux'ta çalışır. Arayüz **Tauri 2 + React + Three.js** i
 ### Önizleme
 - Hazır görünümler (3D, üst, ön, sağ, sol, arka, alt), tıklanıp sürüklenen yön küpü, üçgen ağ görünümü, yumuşak/düz gölgeleme, tabla ve eksenler, ekran görüntüsü.
 - Yeni sürüm denetimi: açılışta GitHub'daki son yayına bakar, varsa durum çubuğunda gösterir (Ayarlar'dan kapatılabilir).
+- Bilgisayar puanı: Ayarlar'da işlemci, bellek ve ekran kartını 10 üzerinden ölçer, hangi büyüklükte ne beklemeniz gerektiğini ve gerekli yazılımları gösterir.
 - Model bilgisi: boyut, üçgen ve köşe sayısı, alan, hacim, parça sayısı, renk.
 - Baskı kontrolü: su geçirmezlik, açık kenar, manifold olmayan kenar, ters yüz ve bozuk üçgen.
 - Koyu/açık tema, Türkçe/İngilizce arayüz.
