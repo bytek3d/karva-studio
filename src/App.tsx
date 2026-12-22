@@ -1007,7 +1007,7 @@ export default function App() {
               </button>
             )}
             <span>
-              Karva Studio {version} · <span className="font-semibold text-fg">ByTEK</span>
+              Karva Studio {version} · <span className="font-semibold text-fg">ByTEK 3D</span>
             </span>
           </span>
         </footer>
