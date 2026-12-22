@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { X, Image, MousePointer2, Power, ExternalLink, Check, Printer, RefreshCw, BoxSelect, Cpu } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import * as api from "../lib/api";
@@ -33,15 +33,16 @@ function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean
   );
 }
 
-function Row({ icon: Icon, title, desc, on, onChange, disabled }: { icon: LucideIcon; title: string; desc: string; on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+function Row({ icon: Icon, title, desc, on, onChange, disabled, children }: { icon: LucideIcon; title: string; desc: string; on: boolean; onChange: (v: boolean) => void; disabled?: boolean; children?: ReactNode }) {
   return (
-    <div className={`flex items-start gap-3 rounded-xl border border-line bg-panel2/50 p-3 ${disabled ? "opacity-50" : ""}`}>
+    <div className={`flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5 ${disabled ? "opacity-50" : ""}`}>
       <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
         <Icon size={17} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="font-semibold">{title}</div>
         <div className="mt-0.5 text-[12px] leading-snug text-muted">{desc}</div>
+        {children}
       </div>
       <Toggle on={on} onChange={onChange} disabled={disabled} />
     </div>
@@ -73,17 +74,16 @@ function UpdateRow({ version, onUpdate }: { version: string; onUpdate: (tag: str
   };
 
   return (
-    <div>
-      <Row
-        icon={RefreshCw}
-        title={t.updateTitle}
-        desc={t.updateDesc}
-        on={on}
-        onChange={(v) => {
-          setAutoCheck(v);
-          setOn(v);
-        }}
-      />
+    <Row
+      icon={RefreshCw}
+      title={t.updateTitle}
+      desc={t.updateDesc}
+      on={on}
+      onChange={(v) => {
+        setAutoCheck(v);
+        setOn(v);
+      }}
+    >
       <div className="mt-2 flex min-h-8 items-center gap-2">
         <Button onClick={check} disabled={busy}>
           {t.updateNow}
@@ -95,7 +95,7 @@ function UpdateRow({ version, onUpdate }: { version: string; onUpdate: (tag: str
         )}
         {busy ? <Spinner /> : <span className="text-[12px] text-muted">{text}</span>}
       </div>
-    </div>
+    </Row>
   );
 }
 
@@ -104,7 +104,7 @@ function SelectLimitRow() {
   const t = useT();
   const [value, setValue] = useState(selectLimit);
   return (
-    <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 p-3">
+    <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5">
       <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
         <BoxSelect size={17} />
       </div>
@@ -142,6 +142,7 @@ export function SettingsDialog({
   const [busy, setBusy] = useState(false);
   const [slicers, setSlicers] = useState<api.Slicer[] | null>(null);
   const [slicer, setSlicer] = useState("");
+  const [tab, setTab] = useState<"general" | "files">("general");
 
   useEffect(() => {
     api
@@ -186,82 +187,62 @@ export function SettingsDialog({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 " onMouseDown={onClose}>
-      <div className="max-h-[94vh] w-[520px] max-w-[94vw] overflow-y-auto rounded-lg border border-line bg-panel p-5 shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold">{t.settings}</h2>
+      <div className="flex max-h-[94vh] w-[740px] max-w-[94vw] flex-col rounded-lg border border-line bg-panel shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex h-11 shrink-0 items-center border-b border-line px-5">
+          <h2 className="mr-5 text-base font-semibold">{t.settings}</h2>
+          <div role="tablist" className="mr-auto flex h-full">
+            {([["general", t.general], ["files", t.integration]] as const).map(([id, name]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`-mb-px border-b-2 px-3.5 font-medium transition-colors ${tab === id ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
           <button type="button" className="text-muted hover:text-fg" onClick={onClose} aria-label={t.cancel}>
             <X size={18} />
           </button>
         </div>
-        <UpdateRow version={version} onUpdate={onUpdate} />
-        <SelectLimitRow />
-        <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 p-3">
-          <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
-            <Cpu size={17} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold">{t.gpuTitle}</div>
-            <div className="mt-0.5 text-[12px] leading-snug text-muted">{/swiftshader|basic render|llvmpipe|software/i.test(gpu) ? t.gpuNone : t.gpuDesc}</div>
-            <div className="mt-1 text-[12px]">{gpu}</div>
-          </div>
-        </div>
-        <h3 className="mb-1 mt-4 font-semibold">{t.integration}</h3>
-        {!st || !form ? (
-          <div className="grid h-40 place-items-center">
-            <Spinner />
-          </div>
-        ) : !st.supported ? (
-          <p className="py-6 text-muted">{t.integrationUnsupported}</p>
-        ) : (
-          <>
-            <p className="mb-4 text-[12px] text-muted">{t.integrationHint}</p>
-            <div className="space-y-2">
-              <Row icon={Image} title={t.thumbsTitle} desc={t.thumbsDesc} on={form.thumbs} onChange={(v) => set({ thumbs: v })} />
-              {st.hoverSupported && (
-                <>
-                  <Row icon={MousePointer2} title={t.hoverTitle} desc={t.hoverDesc} on={form.hover} onChange={(v) => set({ hover: v })} />
-                  <Row icon={Power} title={t.autostartTitle} desc={t.autostartDesc} on={form.autostart} onChange={(v) => set({ autostart: v })} disabled={!form.hover} />
-                </>
-              )}
-              <Row icon={ExternalLink} title={t.openWithTitle} desc={t.openWithDesc} on={form.openWith} onChange={(v) => set({ openWith: v })} />
-            </div>
-            <div className="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">{t.fileTypes}</div>
-            <div className="flex flex-wrap gap-1.5">
-              {TYPES.map((ty) => {
-                const on = hasType(ty.exts);
-                return (
-                  <button
-                    key={ty.label}
-                    type="button"
-                    onClick={() => toggleType(ty.exts)}
-                    className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 font-semibold transition ${
-                      on ? "border-accent bg-accent/15 text-accent" : "border-line bg-panel2 text-muted hover:text-fg"
-                    }`}
-                  >
-                    {on && <Check size={14} />}
-                    {ty.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-4 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 p-3">
+        {/* iki sekme aynı hücrede: pencere yüksekliği sekme değişince oynamaz, kaydırma gerekmez */}
+        <div className="grid min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
+          <section role="tabpanel" className={`col-start-1 row-start-1 min-w-0 ${tab === "general" ? "" : "invisible"}`}>
+            <UpdateRow version={version} onUpdate={onUpdate} />
+            <SelectLimitRow />
+            <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5">
               <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
-                <Printer size={17} />
+                <Cpu size={17} />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="font-semibold">{t.slicerTitle}</div>
-                <div className="mt-0.5 text-[12px] leading-snug text-muted">{t.slicerDesc}</div>
+                <div className="font-semibold">{t.gpuTitle}</div>
+                <div className="mt-0.5 text-[12px] leading-snug text-muted">{/swiftshader|basic render|llvmpipe|software/i.test(gpu) ? t.gpuNone : t.gpuDesc}</div>
+                <div className="mt-1 text-[12px]">{gpu}</div>
+              </div>
+            </div>
+            {st?.supported && form && (
+              <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5">
+                <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
+                  <Printer size={17} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold">{t.slicerTitle}</div>
+                  <div className="mt-0.5 text-[12px] leading-snug text-muted">{t.slicerDesc}</div>
+                </div>
                 {slicers === null ? (
-                  <div className="mt-2">
+                  <div>
                     <Spinner />
                   </div>
                 ) : slicers.length === 0 ? (
-                  <div className="mt-2 text-[12px] text-muted">{t.slicerNone}</div>
+                  <div className="self-center text-[12px] text-muted">{t.slicerNone}</div>
                 ) : (
                   <select
                     value={slicer}
                     onChange={(e) => setSlicer(e.target.value)}
-                    className="mt-2 h-8 w-full rounded-lg border border-line bg-panel2 px-2 text-fg outline-none focus:border-accent"
+                    className="h-8 w-60 shrink-0 self-center rounded-lg border border-line bg-panel2 px-2 text-fg outline-none focus:border-accent"
                   >
                     {slicers.map((sl) => (
                       <option key={sl.id} value={sl.id}>
@@ -272,20 +253,61 @@ export function SettingsDialog({
                   </select>
                 )}
               </div>
-            </div>
-            <p className="mt-4 text-[11.5px] text-muted">{t.thumbCacheNote}</p>
-          </>
-        )}
-        <div className="mt-4 flex items-center gap-4 rounded-xl border border-line bg-panel2/50 p-3">
+            )}
+          </section>
+          <section role="tabpanel" className={`col-start-1 row-start-1 min-w-0 ${tab === "files" ? "" : "invisible"}`}>
+            {!st || !form ? (
+              <div className="grid h-40 place-items-center">
+                <Spinner />
+              </div>
+            ) : !st.supported ? (
+              <p className="py-6 text-muted">{t.integrationUnsupported}</p>
+            ) : (
+              <>
+                <p className="mb-2.5 text-[12px] text-muted">{t.integrationHint}</p>
+                <div className="space-y-2">
+                  <Row icon={Image} title={t.thumbsTitle} desc={t.thumbsDesc} on={form.thumbs} onChange={(v) => set({ thumbs: v })} />
+                  {st.hoverSupported && (
+                    <>
+                      <Row icon={MousePointer2} title={t.hoverTitle} desc={t.hoverDesc} on={form.hover} onChange={(v) => set({ hover: v })} />
+                      <Row icon={Power} title={t.autostartTitle} desc={t.autostartDesc} on={form.autostart} onChange={(v) => set({ autostart: v })} disabled={!form.hover} />
+                    </>
+                  )}
+                  <Row icon={ExternalLink} title={t.openWithTitle} desc={t.openWithDesc} on={form.openWith} onChange={(v) => set({ openWith: v })} />
+                </div>
+                <div className="mb-1.5 mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{t.fileTypes}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {TYPES.map((ty) => {
+                    const on = hasType(ty.exts);
+                    return (
+                      <button
+                        key={ty.label}
+                        type="button"
+                        onClick={() => toggleType(ty.exts)}
+                        className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 font-semibold transition ${
+                          on ? "border-accent bg-accent/15 text-accent" : "border-line bg-panel2 text-muted hover:text-fg"
+                        }`}
+                      >
+                        {on && <Check size={14} />}
+                        {ty.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2.5 text-[11.5px] text-muted">{t.thumbCacheNote}</p>
+              </>
+            )}
+          </section>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-3">
           <MakerLogo />
-          <div className="min-w-0 text-[12px] leading-snug text-muted">
-            <div className="font-semibold text-fg">Karva Studio {version}</div>
-            <div>{t.madeBy}</div>
+          <div className="mr-auto min-w-0 text-[12px] leading-snug text-muted">
+            <div>
+              <span className="font-semibold text-fg">Karva Studio {version}</span> · {t.madeBy}
+            </div>
             <div>© 2026 ByTEK · PolyForm Noncommercial 1.0.0</div>
           </div>
-        </div>
-        <div className="mt-5 flex items-center gap-2">
-          <button type="button" title={t.logHint} className="mr-auto text-[12px] text-muted underline-offset-2 hover:text-fg hover:underline" onClick={() => api.openLog().catch((e) => notify(String(e), true))}>
+          <button type="button" title={t.logHint} className="text-[12px] text-muted underline-offset-2 hover:text-fg hover:underline" onClick={() => api.openLog().catch((e) => notify(String(e), true))}>
             {t.logOpen}
           </button>
           <Button onClick={onClose}>{t.cancel}</Button>
