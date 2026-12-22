@@ -32,7 +32,6 @@ Yeni fikir şu soruların çoğuna "evet" demeli:
 ### A. Az emek, çok fayda
 | Fikir | Ne yapar | Dayandığı yer |
 |---|---|---|
-| **Baskıya hazır mı?** | Tek düğme: açık kenar, ince duvar, çıkıntı, tablaya sığma, kopuk parça. Her satırda "Düzelt" ya da "Göster" | `stats`, `repair`, `thicken`, çıkıntı ve kalınlık görünümü |
 | **Yazıcı seçimi** | Tabla ölçüsü (hazır liste + elle); sığmayan modeli işaretler | tabla çizimi, `arrange` |
 | **İşlem tarifi** | Katman listesini kaydet, başka dosyaya uygula | `layers.rs`, `.3bc` |
 | **Toplu işlem** | Bir klasörü onar, dönüştür, tarif uygula | `io`, işlem tarifi |

@@ -49,6 +49,9 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Sürüm 0.1.0 → 1.0.0 kararı, CHANGELOG.
 - [ ] Depoyu herkese aç (kullanıcı yapar).
 
+## 6. Sonraki sürümler (kullanıcı kararı, 2026-12-22: 0.2.2'den sonra, başlamadan önce haber ver)
+- [ ] **Baskıya hazır mı?** Tek düğmeyle açık kenar, ince duvar, çıkıntı, tablaya sığma ve kopuk parça denetimi; her satırda "Düzelt" ya da "Göster". Ayrıntı ve öteki öneriler: `gelecek` skill'i.
+
 ## Fikirler (sorulmadan yapma)
 Yeni özellik önerileri ve sırası `gelecek` skill'inde; seçilen madde buraya taşınır.
 Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (2026-12-21); sıra ona sorulacak:
