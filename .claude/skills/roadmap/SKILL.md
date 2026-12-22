@@ -50,6 +50,7 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Depoyu herkese aç (kullanıcı yapar).
 
 ## Fikirler (sorulmadan yapma)
+Yeni özellik önerileri ve sırası `gelecek` skill'inde; seçilen madde buraya taşınır.
 Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (2026-12-21); sıra ona sorulacak:
 - Seçim sınırını yumuşatma (çekilen alanın kenarı üçgen sınırını izler).
 
