@@ -5,6 +5,7 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { wrapTables, type WrapTables } from "./wrap";
 import type { MeshBuffers, PartPlace, PatternMap, Rest, RoundArea } from "./api";
 import { selectLimit } from "./limits";
+import { openEdgeLines } from "./openEdges";
 import { RotateGizmo } from "./rotateGizmo";
 import { CLAY_GLSL, clayAxis, clayFaces, clayGeometry, type ClayKind, type Grip } from "./clay";
 import { castRay, cornerColors, creased, smoothNormals } from "./prep";
@@ -19,6 +20,8 @@ export interface SceneOptions {
   plate: boolean;
   axes: boolean;
   dark: boolean;
+  /** açık kenarları modele zıt renkle göster */
+  openEdges?: boolean;
   /** düzenlemede tabla sabit: z = 0, merkez (0, 0) */
   fixedPlate?: boolean;
 }
@@ -416,18 +419,18 @@ export class SceneView {
       );
       Object.assign(sh.uniforms, this.strokeUniforms, this.partUniforms, this.wireUniforms, this.cutUniforms);
       sh.vertexShader =
-        "attribute float aHide;\nvarying vec3 vStrokePos;\nvarying vec3 vBary;\nuniform mat4 uPart;\nuniform vec2 uPartRange;\n" +
+        "attribute float aHide;\nattribute float aFlip;\nvarying float vFlip;\nvarying vec3 vStrokePos;\nvarying vec3 vBary;\nuniform mat4 uPart;\nuniform vec2 uPartRange;\n" +
         sh.vertexShader
           .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n  bool inPart = float(gl_VertexID) >= uPartRange.x && float(gl_VertexID) < uPartRange.y;\n  if (inPart) objectNormal = mat3(uPart) * objectNormal;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\n  if (inPart) transformed = (uPart * vec4(transformed, 1.0)).xyz;\n  if (aHide > 0.5) transformed = vec3(0.0);");
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\n  if (inPart) transformed = (uPart * vec4(transformed, 1.0)).xyz;\n  if (aHide > 0.5) transformed = vec3(0.0);\n  vFlip = aFlip;");
       sh.fragmentShader =
-        `varying vec3 vStrokePos;\nvarying vec3 vBary;\nuniform float uWire;\nuniform float uCut;\nuniform vec4 uStroke[${MAX_STROKE}];\nuniform int uStrokeCount;\nuniform vec3 uStrokeColor;\n` +
+        `varying vec3 vStrokePos;\nvarying vec3 vBary;\nvarying float vFlip;\nuniform float uWire;\nuniform float uCut;\nuniform vec4 uStroke[${MAX_STROKE}];\nuniform int uStrokeCount;\nuniform vec3 uStrokeColor;\n` +
         sh.fragmentShader
           .replace(
             "#include <dithering_fragment>",
             `#include <dithering_fragment>
   // kesitte görünen iç yüzler düz renkli: kesilen gövde dolu görünür
-  if (uCut > 0.0 && !gl_FrontFacing) gl_FragColor = vec4(0.86, 0.5, 0.16, 1.0);
+  if (uCut > 0.0 && gl_FrontFacing == (vFlip > 0.5)) gl_FragColor = vec4(0.86, 0.5, 0.16, 1.0);
   if (uWire > 0.0) {
     vec3 gx = dFdx(vBary);
     vec3 gy = dFdy(vBary);
@@ -579,12 +582,14 @@ export class SceneView {
         this.showSnap(this.hitSnap(e));
       }
       if (this.controls.update() || this.dirty) {
+        // önizlemede ve parça sürüklenirken çizgiler eski yerde kalırdı
+        if (this.openLines) this.openLines.visible = !this.relief?.visible && this.partUniforms.uPartRange.value.y === 0;
         this.aimClip();
         this.placeMeasure();
         this.onView?.(this.camera);
         for (const g of [this.turner, this.cutTurn]) g.update(this.camera, this.renderer.domElement.clientHeight);
         this.renderer.render(this.scene, this.camera);
-        if (this.model?.visible) this.outline.render(this.renderer, this.model, this.camera);
+        if (this.model?.visible) this.outline.render(this.renderer, this.model, this.camera, this.cutting ? this.clip : null);
         this.dirty = false;
       }
     };
@@ -623,6 +628,33 @@ export class SceneView {
     this.dirty = true;
   }
 
+  private openLines: THREE.Group | null = null;
+  private drawOpenEdges() {
+    if (this.openLines) {
+      this.scene.remove(this.openLines);
+      for (const o of this.openLines.children as THREE.Mesh[]) {
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      }
+      this.openLines = null;
+    }
+    const nb = this.opts.openEdges && this.buffers?.indices.length ? this.topology()?.nb : null;
+    if (nb) this.openLines = openEdgeLines(this.buffers!, nb);
+    if (this.openLines) this.scene.add(this.openLines);
+    this.clipLines();
+    this.dirty = true;
+  }
+
+  private clipLines() {
+    for (const o of (this.openLines?.children ?? []) as THREE.Mesh[]) {
+      const m = o.material as THREE.Material;
+      const planes = this.material.clippingPlanes;
+      // kaydırıcı sürüklenirken her adımda yeniden derlenmesin
+      if (!m.clippingPlanes !== !planes) m.needsUpdate = true;
+      m.clippingPlanes = planes;
+    }
+  }
+
   private clearModel() {
     if (this.model) {
       this.scene.remove(this.model);
@@ -641,6 +673,7 @@ export class SceneView {
     const open = this.opts.wireframe && !prev.wireframe && !!this.model?.geometry.index;
     if ((prev.smooth !== this.opts.smooth || open) && this.buffers) this.build();
     this.wireUniforms.uWire.value = this.opts.wireframe ? 1 : 0;
+    if (prev.openEdges !== this.opts.openEdges) this.drawOpenEdges();
     this.plate.visible = this.opts.plate;
     this.axes.visible = this.opts.axes;
     if (prev.dark !== this.opts.dark) {
@@ -754,6 +787,7 @@ export class SceneView {
     const b = this.buffers;
     if (!b) return;
     this.clearModel();
+    this.flipped = null;
     const geo = this.geometry(b);
     this.material.vertexColors = !!b.colors;
     this.material.color.set(b.colors ? 0xffffff : 0xb4b9bf);
@@ -761,8 +795,10 @@ export class SceneView {
     this.model = new THREE.Mesh(geo, this.material);
     this.scene.add(this.model);
     this.buildCloud();
+    if (this.cutting) this.markFlipped();
 
     if (this.holes) this.showHoles(true);
+    this.drawOpenEdges();
     const s = geo.boundingSphere!;
     this.radius = Math.max(s.radius, 1);
     this.placeGizmo();
@@ -995,6 +1031,66 @@ export class SceneView {
   private hit(e: PointerEvent): Hit | null {
     if (!this.model) return null;
     this.aim(e);
+    const ray = this.raycaster.ray;
+    if (this.cutting) {
+      // gizlenen yandaki yüzey seçilemez: ışın kesit düzleminden başlar
+      const d = this.clip.distanceToPoint(ray.origin);
+      const v = this.clip.normal.dot(ray.direction);
+      if (d < 0) {
+        if (v <= 0) return null;
+        ray.origin.addScaledVector(ray.direction, -d / v + this.radius * 1e-6);
+      }
+    }
+    const h = this.hitModel();
+    if (!h || !this.cutting) return h;
+    if (this.clip.distanceToPoint(h.point) < 0) return null;
+    // dolu kesitte yüzün içi kesit yüzeyi olarak görünür, arkasındaki yüz seçilmez
+    return this.cutUniforms.uCut.value && this.innerSide(h.face, ray.direction) ? null : h;
+  }
+
+  private innerSide(f: number, dir: THREE.Vector3): boolean {
+    const { positions: P, indices: I } = this.buffers!;
+    const at = (k: number) => new THREE.Vector3().fromArray(P, I[f * 3 + k] * 3);
+    return new THREE.Triangle(at(0), at(1), at(2)).getNormal(new THREE.Vector3()).dot(dir) > 0 !== this.flipped!.some(([a, b]) => f >= a && f < b);
+  }
+
+  /** yüzleri içe bakan modellerin yüz payları; kesit açılınca hesaplanır */
+  private flipped: [number, number][] | null = null;
+  /** Dosyada yüzleri ters duran model de kesitte dolu görünsün */
+  private markFlipped() {
+    const b = this.buffers;
+    if (!b || !this.model || this.flipped) return;
+    const { positions: P, indices: I } = b;
+    const inward = (from: number, to: number) => {
+      // açık yüzeyde sonuç başlangıca bağlı kalmasın diye hacim kutu ortasına göre
+      const box = new THREE.Box3();
+      const p = new THREE.Vector3();
+      for (let k = from * 3; k < to * 3; k++) box.expandByPoint(p.fromArray(P, I[k] * 3));
+      const [cx, cy, cz] = box.getCenter(p).toArray();
+      let v = 0;
+      for (let k = from * 3; k < to * 3; k += 3) {
+        const [a, c, d] = [I[k] * 3, I[k + 1] * 3, I[k + 2] * 3];
+        const [ax, ay, az] = [P[a] - cx, P[a + 1] - cy, P[a + 2] - cz];
+        const [bx, by, bz] = [P[c] - cx, P[c + 1] - cy, P[c + 2] - cz];
+        const [dx, dy, dz] = [P[d] - cx, P[d + 1] - cy, P[d + 2] - cz];
+        v += ax * (by * dz - bz * dy) + ay * (bz * dx - bx * dz) + az * (bx * dy - by * dx);
+      }
+      return v < 0;
+    };
+    const parts = this.objects.length ? this.objects.map((_, i) => this.faceRange(i)) : [[0, I.length / 3] as [number, number]];
+    this.flipped = parts.filter(([a, c]) => inward(a, c)) as [number, number][];
+    if (!this.flipped.length) return;
+    const geo = this.model.geometry;
+    const mark = new Uint8Array(geo.getAttribute("position").count);
+    for (const [a, c] of this.flipped) {
+      if (geo.index) for (let k = a * 3; k < c * 3; k++) mark[I[k]] = 1;
+      else mark.fill(1, a * 3, c * 3);
+    }
+    geo.setAttribute("aFlip", new THREE.BufferAttribute(mark, 1));
+  }
+
+  private hitModel(): Hit | null {
+    if (!this.model) return null;
     // sürüklenmeyen modelde kendi taramamız three.js genel ışın taramasından birkaç kat hızlıdır
     if (this.buffers && this.model.matrix.equals(new THREE.Matrix4())) return this.cast(this.raycaster.ray);
     const x = this.raycaster.intersectObject(this.model, false)[0];
@@ -2032,8 +2128,11 @@ export class SceneView {
     return out;
   }
 
-  /** Kesit görünümü: eksene dik düzlemin bir yanı gizlenir; null bitirir */
-  setSection(s: { axis: number; pos: number; flip: boolean } | null) {
+  private cutting = false;
+  /** Kesit görünümü: eksene dik düzlemin bir yanı gizlenir; null bitirir. `raw`: içi boş, yalnız yüzey; yoksa kesik yer dolu görünür */
+  setSection(s: { axis: number; pos: number; flip: boolean; raw?: boolean } | null) {
+    this.cutting = !!s;
+    if (s) this.markFlipped();
     const was = !!this.material.clippingPlanes;
     if (s) {
       const side = s.flip ? 1 : -1;
@@ -2043,7 +2142,8 @@ export class SceneView {
     this.renderer.localClippingEnabled = !!s;
     this.material.clippingPlanes = s ? [this.clip] : null;
     if (was !== !!s) this.material.needsUpdate = true;
-    this.cutUniforms.uCut.value = s ? 1 : 0;
+    this.cutUniforms.uCut.value = s && !s.raw ? 1 : 0;
+    this.clipLines();
     this.dirty = true;
   }
 

@@ -85,6 +85,15 @@ fn least_area(p: &[[f32; 3]], at: &[usize], on: &Surface, near: f32, out: &mut V
     }
 }
 
+/// `seq` çokgenini (köşe tekrar edebilir) yeni köşe eklemeden kapatır. Kendine değen ya da kesişen çizgide de sonuç verir.
+pub(crate) fn span(p: &[[f32; 3]], seq: &[usize]) -> Vec<[usize; 3]> {
+    let mut out = Vec::with_capacity(seq.len());
+    least_area(p, seq, &Surface::lines(std::iter::empty()), 0.0, &mut out);
+    // köprünün iki yanındaki sıfır alanlı üçgenler
+    out.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
+    out
+}
+
 /// `on` yüzeyinin açık kenarı olan `p` çizgisini kapatan yüzler (çizginin yönünde) ve eklenen iç köşeler. Yüzlerde önce `p`nin sırası, sonra yeni köşeler.
 pub(crate) fn cap(p: &[[f32; 3]], on: &Surface) -> (Vec<[f32; 3]>, Vec<[usize; 3]>) {
     let mut tris = Vec::with_capacity(p.len());

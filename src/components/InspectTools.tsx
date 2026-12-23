@@ -15,12 +15,16 @@ export function Section({ stats, view }: ToolProps) {
   const [flip, setFlip] = useState(false);
   const { min, max } = stats.aabb;
   const pos = min[axis] + ((max[axis] - min[axis]) * at) / 100;
-  useEffect(() => view()?.setSection({ axis, pos, flip }), [axis, pos, flip, view]);
+  const [raw, setRaw] = useState(false);
+  useEffect(() => view()?.setSection({ axis, pos, flip, raw }), [axis, pos, flip, raw, view]);
   useEffect(() => () => view()?.setSection(null), [view]);
   return (
     <>
       <Field label={t.optAxis}>
         <Seg value={axis} options={AXES.map((a, v) => ({ v, label: a }))} onChange={setAxis} />
+      </Field>
+      <Field label={t.secInside}>
+        <Seg value={raw ? "raw" : "full"} def="full" label={t.secInside} options={[{ v: "raw", label: t.secRaw }, { v: "full", label: t.secFull }]} onChange={(v) => setRaw(v === "raw")} />
       </Field>
       <Slider label={t.secPos} value={at} def={50} onChange={setAt} min={0} max={100} step={0.5} unit="%" />
       <span className="text-[12px] text-muted tabular-nums">

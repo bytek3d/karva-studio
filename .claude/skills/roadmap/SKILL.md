@@ -21,7 +21,8 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Katmanlar oturumluktur (dosyaya yazılmaz); sıralama yok; sonradan ayar değiştirme yalnız eklenen yazı ve şekillerde var.
 
 - [ ] Yüzeyden birleştir kullanıcının kendi iki yarısıyla denenmedi (`kapak-1.stl` kesilip aynalanarak denendi). Kalınlaştırma kendini kesen taramada bütün yüzeyi ~0,3 mm ızgarayla baştan örer.
-- [ ] Dış kenarı kapatınca tırtıklı kenarda küçük kesişmeler kalıyor (`1494dis.stl`: 358 binde 568 üçgen).
+- [ ] Dış kenarı kapatınca tırtıklı kenarda küçük kesişmeler kalıyor (`1494dis.stl`: 358 binde 244 üçgen; 2026-12-23'te 568'den indi). Bu yüzden o kenara denk gelen Çıkar gövdeyi baştan örebilir; kesme sorunsuz.
+- [ ] Açık kenar çizgileri ve katman kaydırıcısı (2026-12-23) betikle denendi; kullanıcı kendi eliyle denemeli.
 - [ ] Asistanda Claude: kullanıcı "Giriş yap" ile girdikten sonra gerçek yanıtla denenecek.
 
 ## 2. Bilinen küçük sorunlar

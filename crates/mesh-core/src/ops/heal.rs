@@ -190,7 +190,46 @@ pub(crate) fn film_over(m: &mut Mesh, lps: &[(Vec<u32>, Rgba)]) {
         .flat_map(|(l, c)| loops(&(0..l.len()).map(|i| (l[i], l[(i + 1) % l.len()])).collect::<Vec<_>>()).into_iter().map(move |l| (l, *c)))
         .map(|(l, c)| (film(m, &l, &on), c))
         .collect();
+    let (from, old) = (m.faces.len(), m.vertices.len());
     add_patches(m, made);
+    clear(m, from, old);
+}
+
+/// Kapağın (yüzler `from`dan, köşeler `old`dan sonra) yüzeye giren yerlerini dışarı iter. Yalnız kapağın iç köşeleri oynar.
+fn clear(m: &mut Mesh, from: usize, old: usize) {
+    let vf = VertFaces::new(m.vertices.len(), &m.faces);
+    let mut bad = super::boolean::crossing_list(m);
+    for _ in 0..12 {
+        if bad.is_empty() {
+            return;
+        }
+        crate::cancel::check();
+        // kesişen yüzlerin çevresinden iki halka
+        let mut set: std::collections::BTreeSet<u32> = bad.iter().filter(|&&f| f >= from).flat_map(|&f| m.faces[f]).collect();
+        for _ in 0..2 {
+            let more: Vec<u32> = set.iter().flat_map(|&v| vf.of(v)).filter(|&&f| f as usize >= from).flat_map(|&f| m.faces[f as usize]).collect();
+            set.extend(more);
+        }
+        let keep = m.vertices.clone();
+        for &v in set.iter().filter(|&&v| v as usize >= old) {
+            let (mut n, mut e, mut k) = ([0.0f32; 3], 0.0f32, 0.0f32);
+            for &f in vf.of(v) {
+                let t = m.faces[f as usize].map(|i| keep[i as usize]);
+                let x = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+                (0..3).for_each(|i| n[i] += x[i]);
+                e += crate::mesh::len(sub(t[1], t[0]));
+                k += 1.0;
+            }
+            let (n, by) = (normalize(n), 0.2 * e / k.max(1.0));
+            m.vertices[v as usize] = [0, 1, 2].map(|i| keep[v as usize][i] + n[i] * by);
+        }
+        let now = super::boolean::crossing_list(m);
+        if now.len() >= bad.len() {
+            m.vertices = keep;
+            return;
+        }
+        bad = now;
+    }
 }
 
 /// Yamaları ekler. İki döngü köşesini bağlayan yama kenarı ağda zaten varsa ortasından bölünür:

@@ -1,4 +1,4 @@
-import { Axis3d, Box, Triangle, Maximize, Sparkles, Camera } from "lucide-react";
+import { Axis3d, Box, Triangle, Maximize, Sparkles, Camera, Layers2, CircleDashed } from "lucide-react";
 import type { ViewName } from "../lib/scene";
 import type { SceneOptions } from "../lib/scene";
 import { useT } from "../lib/i18n";
@@ -24,6 +24,9 @@ export function ViewToolbar({
   onFit,
   onSnapshot,
   lang,
+  openEdges,
+  layers,
+  onLayers,
 }: {
   options: SceneOptions;
   setOptions: (o: Partial<SceneOptions>) => void;
@@ -31,6 +34,11 @@ export function ViewToolbar({
   onFit: () => void;
   onSnapshot: () => void;
   lang: "tr" | "en";
+  /** modeldeki açık kenar sayısı */
+  openEdges: number;
+  layers: boolean;
+  /** boşsa katman görünümü şu an kullanılamaz */
+  onLayers?: () => void;
 }) {
   const t = useT();
   return (
@@ -60,6 +68,9 @@ export function ViewToolbar({
       <IconButton icon={Sparkles} label={t.smoothShading} active={options.smooth} onClick={() => setOptions({ smooth: !options.smooth })} />
       <IconButton icon={Box} label={t.plate} active={options.plate} onClick={() => setOptions({ plate: !options.plate })} />
       <IconButton icon={Axis3d} label={t.axes} active={options.axes} onClick={() => setOptions({ axes: !options.axes })} />
+      <Divider />
+      <IconButton icon={CircleDashed} label={openEdges ? `${t.showOpen} (${openEdges.toLocaleString()})` : t.noOpen} active={!!options.openEdges && openEdges > 0} disabled={!openEdges} onClick={() => setOptions({ openEdges: !options.openEdges })} />
+      <IconButton icon={Layers2} label={t.layers3d} active={layers} disabled={!onLayers} onClick={onLayers} />
       <Divider />
       <IconButton icon={Camera} label="PNG" onClick={onSnapshot} />
     </div>

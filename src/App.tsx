@@ -8,6 +8,7 @@ import { FolderOpen, Save, Eye, PenTool, Sun, Moon, Info, X, Upload, Languages, 
 import { Viewport, type ViewportHandle } from "./components/Viewport";
 import { ViewCube } from "./components/ViewCube";
 import { ViewToolbar } from "./components/ViewToolbar";
+import { LayerSlider } from "./components/LayerSlider";
 import { ObjectList } from "./components/ObjectList";
 import { PreviewBar, type Shown } from "./components/PreviewBar";
 import { dumpMemos, endMemo, loadMemos, remember, resume, toolOf } from "./lib/memo";
@@ -63,7 +64,8 @@ export default function App() {
   const [version, setVersion] = useState("");
   /** daha yeni yayının etiketi */
   const [update, setUpdate] = useState<string | null>(null);
-  const [sceneOpts, setSceneOpts] = useState<SceneOptions>({ wireframe: false, smooth: true, plate: true, axes: false, dark });
+  const [sceneOpts, setSceneOpts] = useState<SceneOptions>({ wireframe: false, smooth: true, plate: true, axes: false, dark, openEdges: true });
+  const [slicing, setSlicing] = useState(false);
   const [hist, setHist] = useState({ canUndo: false, canRedo: false });
   const [dirty, setDirty] = useState(false);
   const [tool, setTool] = useState<string | null>(null);
@@ -773,6 +775,11 @@ export default function App() {
   }, [mode, select]);
 
   /** araçların ve bilgi panelinin göreceği ölçüler: seçili model ya da tüm tabla */
+  // kapalı modelde komşuluk boşuna kurulmasın
+  const hasOpen = !!stats?.openEdges;
+  const viewOpts = useMemo(() => ({ ...sceneOpts, openEdges: sceneOpts.openEdges && hasOpen }), [sceneOpts, hasOpen]);
+  // bu araçlar aynı kesme düzlemini kullanır
+  const canLayer = !!stats && !(mode === "editor" && ["section", "cut"].includes(tool ?? ""));
   const activeStats = selected !== null ? (objects[selected]?.stats ?? stats) : stats;
 
   return (
@@ -844,7 +851,7 @@ export default function App() {
         <div className="relative flex min-h-0 flex-1">
           {/* orta: görüntüleyici */}
           <main className="relative min-w-0 flex-1">
-            <Viewport ref={vp} options={sceneOpts} />
+            <Viewport ref={vp} options={viewOpts} />
 
             {/* seçili aracın ayarları */}
             {editor && stats && (
@@ -898,9 +905,14 @@ export default function App() {
                   onFit={() => vp.current?.view()?.setView("iso")}
                   onSnapshot={snapshot}
                   lang={lang}
+                  openEdges={stats?.openEdges ?? 0}
+                  layers={slicing && canLayer}
+                  onLayers={canLayer ? () => setSlicing(!slicing) : undefined}
                 />
               </div>
             )}
+
+            {file && stats && slicing && canLayer && <LayerSlider key={file.name} stats={stats} view={view} right={showInfo && !editor ? 294 : 12} close={() => setSlicing(false)} />}
 
             {shown && (
               <PreviewBar

@@ -623,9 +623,8 @@ pub fn crosses_itself(m: &Mesh) -> bool {
     })
 }
 
-/// Başka yüzle kesişen yüz sayısı
-#[cfg(test)]
-pub(crate) fn crossing_faces(m: &Mesh) -> usize {
+/// Başka yüzle kesişen yüzler (ortak köşesi olanlar sayılmaz)
+pub(crate) fn crossing_list(m: &Mesh) -> Vec<usize> {
     let a = Side::new(m, 0.0, 0.0, 11);
     let bb: Vec<_> = (0..a.faces.len()).into_par_iter().map(|f| a.bounds(f)).collect();
     let tree = Tree::new(&bb);
@@ -635,7 +634,12 @@ pub(crate) fn crossing_faces(m: &Mesh) -> usize {
             hit |= !a.faces[f].iter().any(|v| a.faces[g].contains(v)) && (0..3).any(|k| edge_hit(&a, f, k, &a, g, false).is_some());
         });
         hit
-    }).count()
+    }).collect()
+}
+
+#[cfg(test)]
+pub(crate) fn crossing_faces(m: &Mesh) -> usize {
+    crossing_list(m).len()
 }
 
 fn face_colors(m: &Mesh) -> Vec<Rgba> {

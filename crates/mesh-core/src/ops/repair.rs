@@ -612,3 +612,19 @@ mod tests {
         assert!(split_shell(&mut two, 9999, true).is_err());
     }
 }
+#[cfg(test)]
+#[test]
+#[ignore]
+/// Kapatılan gerçek tarama her yükseklikte kesilebilmeli: SCAN_FILE=…
+fn scan_cuts() {
+    let mut m = crate::io::load(std::path::Path::new(&std::env::var("SCAN_FILE").unwrap())).unwrap();
+    auto_repair(&mut m);
+    println!("kesişen yüz {}", crate::ops::boolean::crossing_faces(&m));
+    let b = m.aabb();
+    for k in 1..12 {
+        let z = b.min[2] + (b.max[2] - b.min[2]) * k as f32 / 12.0;
+        let s = crate::stats::compute(&crate::ops::cut::cut(&m, 2, z, crate::ops::cut::Keep::Both).unwrap());
+        println!("kesit {z:.1}: açık {} düğüm {} ters {} hacim {:.1}", s.open_edges, s.non_manifold_edges, s.flipped_edges, s.volume);
+        assert_eq!(s.open_edges, 0);
+    }
+}

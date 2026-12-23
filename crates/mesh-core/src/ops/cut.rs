@@ -105,7 +105,9 @@ pub fn cut(m: &Mesh, axis: usize, pos: f32, keep: Keep) -> Result<Mesh, String> 
         let holes: Vec<usize> = (0..polys.len()).filter(|&h| depth[h] == depth[o] + 1 && contains(o, h)).collect();
         let mut ids: Vec<u32> = loops[o].clone();
         let mut outer = polys[o].clone();
-        if signed_area(&outer) < 0.0 {
+        // içi dışına dönmüş gövdede kapak da duvarla aynı yöne bakar
+        let back = signed_area(&outer) < 0.0;
+        if back {
             outer.reverse();
             ids.reverse();
         }
@@ -120,16 +122,25 @@ pub fn cut(m: &Mesh, axis: usize, pos: f32, keep: Keep) -> Result<Mesh, String> 
             ids.extend(hi_ids);
             hp.push(p);
         }
-        let mut tris = triangulate(&outer, &hp).ok_or("Kesit kapatılamadı")?;
+        let whole = outer.len() + hp.iter().map(|h| h.len() + 2).sum::<usize>() - 2;
+        let found = triangulate(&outer, &hp).filter(|t| t.len() == whole);
+        let clean = found.is_some();
+        let mut tris = found.unwrap_or_else(|| {
+            // kendini kesen taramada kesit çizgisi de kendine değer: köprülerle tek çizgi yapılıp öyle kapatılır
+            let at: Vec<[f32; 3]> = ids.iter().map(|&i| verts[i as usize]).collect();
+            super::cap::span(&at, &bridge(&at, outer.len(), &hp.iter().map(Vec::len).collect::<Vec<_>>()))
+        });
         let mut pts = outer;
         pts.extend(hp.into_iter().flatten());
         // çok renkli kesit: içe noktalar eklenir, renkler kapağa çizgi çizgi değil yumuşak yayılır
-        let mixed = cols.as_ref().is_some_and(|c| ids.iter().any(|&i| c[i as usize] != c[ids[0] as usize]));
+        let mixed = clean && cols.as_ref().is_some_and(|c| ids.iter().any(|&i| c[i as usize] != c[ids[0] as usize]));
         let border = pts.len();
         if mixed {
             add_interior_points(&mut pts, &mut tris, 1200);
         }
-        delaunay(&pts, &mut tris);
+        if clean {
+            delaunay(&pts, &mut tris);
+        }
         for q in &pts[border..] {
             let mut x = [0, 1, 2].map(|i| (u[i] * q[0] + v[i] * q[1]) as f32);
             x[axis] = pos;
@@ -148,7 +159,7 @@ pub fn cut(m: &Mesh, axis: usize, pos: f32, keep: Keep) -> Result<Mesh, String> 
             ids.push(verts.len() as u32);
             verts.push(x);
         }
-        caps.extend(tris.into_iter().map(|t| [ids[t[0]], ids[t[1]], ids[t[2]]]));
+        caps.extend(tris.into_iter().map(|t| if back { [ids[t[0]], ids[t[2]], ids[t[1]]] } else { [ids[t[0]], ids[t[1]], ids[t[2]]] }));
     }
     let cap_color = rim.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))).map_or(crate::mesh::DEFAULT_COLOR, |x| x.0);
     let make = |faces: Vec<[u32; 3]>, src: &[usize]| {
@@ -170,6 +181,33 @@ pub fn cut(m: &Mesh, axis: usize, pos: f32, keep: Keep) -> Result<Mesh, String> 
         Keep::Above => make(upper_f, &hi_src),
         Keep::Both => side_by_side(make(lower_f, &lo_src), make(upper_f, &hi_src), n.map(|x| x as f32)),
     })
+}
+
+/// Dış çizgiyi (ilk `outer` nokta) ve ardındaki delikleri en yakın köşelerinden bağlayıp tek çizgi yapar
+fn bridge(p: &[[f32; 3]], outer: usize, holes: &[usize]) -> Vec<usize> {
+    let d = |a: usize, b: usize| {
+        let x = crate::mesh::sub(p[a], p[b]);
+        crate::mesh::dot(x, x)
+    };
+    let mut seq: Vec<usize> = (0..outer).collect();
+    let mut from = outer;
+    let mut left: Vec<std::ops::Range<usize>> = holes.iter().map(|&n| (from..from + n, from += n).0).collect();
+    while !left.is_empty() {
+        let (_, s, h, k) = left
+            .iter()
+            .enumerate()
+            .flat_map(|(k, r)| r.clone().map(move |h| (k, h)))
+            .map(|(k, h)| {
+                let s = (0..seq.len()).min_by(|&a, &b| d(seq[a], h).total_cmp(&d(seq[b], h))).unwrap();
+                (d(seq[s], h), s, h, k)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        let r = left.swap_remove(k);
+        let ring: Vec<usize> = (h..r.end).chain(r.start..=h).chain([seq[s]]).collect();
+        seq.splice(s + 1..s + 1, ring);
+    }
+    seq
 }
 
 fn side_by_side(a: Mesh, b: Mesh, n: [f32; 3]) -> Mesh {
@@ -301,5 +339,34 @@ mod tests {
         }
         let x = cut(&m, 0, m.aabb().center()[0], Keep::Both).unwrap();
         assert!(compute(&x).watertight);
+    }
+
+    /// Gerçek taramada iç içe geçen yüzeyin kesiti kendine değer: kulak kesme çözemez, yine de kapanmalı
+    #[test]
+    fn crossing_section_still_closes() {
+        // sekiz biçimli (kendini kesen) çizgiden dik prizma
+        let ring = [[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]];
+        let mut v: Vec<[f32; 3]> = Vec::new();
+        for z in [0.0, 10.0] {
+            v.extend(ring.iter().map(|p| [p[0], p[1], z]));
+        }
+        let mut f = vec![[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]];
+        for i in 0..4u32 {
+            let j = (i + 1) % 4;
+            f.extend([[i, j, j + 4], [i, j + 4, i + 4]]);
+        }
+        let m = Mesh::new(v, f);
+        for keep in [Keep::Above, Keep::Below, Keep::Both] {
+            let s = crate::stats::compute(&cut(&m, 2, 5.0, keep).unwrap());
+            assert_eq!((s.open_edges, s.non_manifold_edges, s.flipped_edges), (0, 0, 0));
+        }
+    }
+
+    #[test]
+    fn bridge_joins_every_hole() {
+        let p: Vec<[f32; 3]> = [[0., 0.], [9., 0.], [9., 9.], [0., 9.], [2., 2.], [2., 3.], [3., 2.], [6., 6.], [6., 7.], [7., 6.]].iter().map(|q: &[f32; 2]| [q[0], q[1], 0.0]).collect();
+        let t = crate::ops::cap::span(&p, &bridge(&p, 4, &[3, 3]));
+        let area: f32 = t.iter().map(|t| len(crate::mesh::cross(crate::mesh::sub(p[t[1]], p[t[0]]), crate::mesh::sub(p[t[2]], p[t[0]]))) * 0.5).sum();
+        assert!((area - 80.0).abs() < 1e-3, "{area}");
     }
 }

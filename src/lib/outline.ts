@@ -11,6 +11,8 @@ export class Outline {
   readonly range = new THREE.Vector2(0, 0);
   /** sürüklenen modelin geçici dönüşümü */
   readonly part = new THREE.Matrix4();
+  /** kesitte görünen yan: normal + sabit; sıfır normal kesmez */
+  private clip = new THREE.Vector4(0, 0, 0, 1);
   private target = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
   private maskScene = new THREE.Scene();
   private screen = new THREE.Scene();
@@ -25,14 +27,17 @@ export class Outline {
       new THREE.BufferGeometry(),
       new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
-        uniforms: { uRange: { value: this.range }, uPart: { value: this.part } },
+        uniforms: { uRange: { value: this.range }, uPart: { value: this.part }, uClip: { value: this.clip } },
         vertexShader: `uniform vec2 uRange;
 uniform mat4 uPart;
+uniform vec4 uClip;
+varying float vKeep;
 void main() {
+  vKeep = dot(uClip, modelMatrix * uPart * vec4(position, 1.0));
   bool on = float(gl_VertexID) >= uRange.x && float(gl_VertexID) < uRange.y;
   gl_Position = on ? projectionMatrix * modelViewMatrix * uPart * vec4(position, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`,
-        fragmentShader: "void main() { gl_FragColor = vec4(1.0); }",
+        fragmentShader: "varying float vKeep;\nvoid main() { if (vKeep < 0.0) discard; gl_FragColor = vec4(1.0); }",
       })
     );
     this.mask.frustumCulled = this.mask.matrixAutoUpdate = false;
@@ -68,12 +73,14 @@ void main() {
     this.edge.uniforms.uColor.value.setHex(color, THREE.LinearSRGBColorSpace);
   }
 
-  render(r: THREE.WebGLRenderer, model: THREE.Mesh, camera: THREE.Camera) {
+  render(r: THREE.WebGLRenderer, model: THREE.Mesh, camera: THREE.Camera, clip: THREE.Plane | null = null) {
     if (this.range.y <= this.range.x) return;
+    if (clip) this.clip.set(...clip.normal.toArray(), clip.constant);
+    else this.clip.set(0, 0, 0, 1);
     r.getDrawingBufferSize(this.size);
     this.target.setSize(this.size.x, this.size.y);
     // maske yalnız bakış, model ya da seçim değişince çizilir: fare gezinirken büyük model iki kez çizilmesin
-    const key = [...camera.matrixWorldInverse.elements, ...camera.projectionMatrix.elements, ...model.matrixWorld.elements, ...this.part.elements, this.range.x, this.range.y, model.geometry.id, this.size.x, this.size.y];
+    const key = [...camera.matrixWorldInverse.elements, ...camera.projectionMatrix.elements, ...model.matrixWorld.elements, ...this.part.elements, this.range.x, this.range.y, model.geometry.id, ...this.clip.toArray(), this.size.x, this.size.y];
     const same = key.length === this.drawn.length && key.every((x, i) => x === this.drawn[i]);
     this.drawn = key;
     const px = 3 * r.getPixelRatio();
