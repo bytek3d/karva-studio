@@ -147,7 +147,7 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | SVG / çizim | Hazır çizimi ya da kendi SVG'nizi tek parça olarak istediğiniz yere kabartır, oyar ya da ayrı model yapar |
 | Yüzeyden birleştir | İki parçayı tıkladığınız yüzeylerden yanaştırıp tek gövde yapar ya da aralarını doldurur |
 | Gövdeler | Üst üste binen gövdeleri kaynaştır, bir modeli diğerinden çıkar, iki modelin kesişimini al |
-| Mesh | Tek bir yerin ölçüsünü değiştir (delik ya da mil çapı, duvar kalınlığı, yuva genişliği, yükseklik, deliğin yeri; geri kalan aynı kalır), delik del (birden çoğunu birlikte; yuvarlak, kare, altıgen; istenirse M2–M30 ya da özel çapta vida dişiyle; var olan deliğe merkezinden, istenirse önce doldurarak), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
+| Mesh | Tek bir yerin ölçüsünü değiştir (delik ya da mil çapı, duvar kalınlığı, yuva genişliği, yükseklik, deliğin yeri; geri kalan aynı kalır), delik del (birden çoğunu birlikte; yuvarlak, kare, altıgen; istenirse M2–M30 ya da özel çapta vida dişiyle; var olan deliğe merkezinden, istenirse önce doldurarak), milin dışına (cıvata) ya da deliğin içine (somun) vida dişi aç (metrik normal ve ince, UNC, UNF, Whitworth, boru G, trapez Tr ya da elle ölçü; geçme payı ayarlı), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
 | Renk | Kenarlarla sınırlı alanı seçip boya (kenar açısı ayarlanır), fırça ile boya (istenirse yalnız tıklanan alanda), parçayı boya, tümünü boya, rengi kaldır (renkler 3MF, PLY, OBJ ve OFF'a yazılır) |
 
 ### Asistan (yapay zekâ)

@@ -14,7 +14,7 @@ import { toRanges } from "./topology";
 import { fmt, type T } from "./i18n";
 import { supportDefaults } from "./support";
 import { partPlan } from "../components/PartTools";
-import { pitchFor, THREAD_GAP } from "./threads";
+import { namedSize, pitchFor, screwFor, sizeIn, STANDARDS, THREAD_GAP, type Choice, type Thread } from "./threads";
 import { texturePlan } from "../components/TexturePanel";
 
 /**
@@ -127,12 +127,29 @@ export function parseReply(raw: string): { say: string; actions: Action[] } {
   return { say: text.slice(0, 4000), actions: [] };
 }
 
-/** Dişli delik: `diameter` standart bir M ölçüsü olmalı */
-function threadArgs(a: Args) {
-  if (!a.bool("thread", false)) return {};
-  const d = a.num("diameter", 1, 200);
-  const pitch = a.num("pitch", 0.2, d * 0.4, pitchFor(d));
-  return { thread: { pitch, gap: a.num("allowance", 0, 2, THREAD_GAP) } };
+const STANDARD_IDS = STANDARDS.map((x) => x.id);
+/** Vida ölçüsü: `size` (hazır ölçü) ya da `diameter`, `pitch`, `form`; hiçbiri yoksa `spot` için önerilen */
+function screwArgs(a: Args, spot?: RoundInfo): { diameter: number; thread: Thread } {
+  const id = a.has("standard") ? a.one("standard", STANDARD_IDS) : undefined;
+  const std = STANDARDS.find((x) => x.id === id);
+  let c: Choice;
+  if (a.has("size")) {
+    if (["diameter", "pitch", "form"].some((k) => a.has(k))) throw new Error("size ile diameter, pitch ya da form birlikte verilmez");
+    const s = namedSize(a.text("size", 30), id);
+    if (!s) throw new Error(`size: listede yok${std ? `; ${std.id}: ${std.sizes.map((x) => x.name).join(", ")}` : "; standard da ver ya da diameter, pitch, form ile elle gir"}`);
+    c = s;
+  } else if (a.has("diameter")) {
+    const d = a.num("diameter", 1, 200);
+    const listed = std?.sizes.filter((x) => Math.abs(x.d - d) < 0.05) ?? [];
+    if (std && !listed.length) throw new Error(`diameter: ${std.id} içinde bu çap yok; ${std.sizes.map((x) => x.name).join(", ")}`);
+    const form = a.one("form", ["iso", "pipe", "trapezoid"] as const, std?.form ?? "iso");
+    if (form !== "iso" && !std && !a.has("pitch")) throw new Error("pitch: bu diş biçiminde adımı da ver ya da size kullan");
+    c = { standard: null, form, d: listed[0]?.d ?? d, pitch: a.num("pitch", 0.2, d * 0.4, listed[0]?.pitch ?? pitchFor(d)) };
+  } else if (spot) {
+    const s = id ? sizeIn(id, spot.radius * 2, spot.hole) : screwFor(spot.radius * 2, spot.hole);
+    c = { ...s, form: a.one("form", ["iso", "pipe", "trapezoid"] as const, s.form), pitch: a.num("pitch", 0.2, s.d * 0.4, s.pitch) };
+  } else throw new Error("size ya da diameter ver");
+  return { diameter: c.d, thread: { pitch: c.pitch, gap: a.num("allowance", 0, 2, THREAD_GAP), ...(c.form !== "iso" && { form: c.form }) } };
 }
 
 /** Verilmeyen ayar modelin boyuna göre seçilir */
@@ -354,6 +371,21 @@ const COMMANDS: Record<string, (c: Ctx) => EditOp | Promise<EditOp>> = {
     const [first, ...more] = all;
     return { op: "resizeRound", ...first, diameter: c.a.num("diameter", 0.1, 10_000), ...(more.length && { more }) };
   },
+  thread: async (c) => {
+    const to = c.a.has("from") ? DIRS[c.a.one("from", SIDES)] : null;
+    const rounds: RoundInfo[] = [];
+    for (const p of c.a.has("holes") ? c.a.vecs("holes", -FAR, FAR, 200) : [c.a.vec("hole", -FAR, FAR)]) rounds.push(await roundAtPoint(c, p));
+    const [first, ...more] = rounds.map((r): Place => {
+      if (!to) return { point: r.at, normal: r.normal };
+      const dot = (x: Vec3, y: Vec3) => x.reduce((s, v, i) => s + v * y[i], 0);
+      const up = dot(r.axis, to);
+      if (Math.abs(up) < 0.3) throw new Error("from: bu mil ya da delik o yöne uzanmıyor; eksenine (axis) uyan bir taraf ver");
+      // duvarda, istenen uca yakın nokta
+      const move = Math.sign(up) * r.length * 0.45 - dot(r.at.map((v, i) => v - r.center[i]) as Vec3, r.axis);
+      return { point: r.at.map((v, i) => v + r.axis[i] * move) as Vec3, normal: r.normal };
+    });
+    return { op: "screwThread", ...first, ...(more.length && { more }), length: c.a.num("length", 0, FAR, 0), ...screwArgs(c.a, rounds[0]) };
+  },
   setDistance: async (c) => {
     const [a, b] = await ends(c);
     const at = ({ point, normal }: Place) => ({ point, normal });
@@ -389,7 +421,7 @@ const COMMANDS: Record<string, (c: Ctx) => EditOp | Promise<EditOp>> = {
       spots.push({ point: h.point.toArray(), normal: h.normal.toArray(), ...(fill && { fill }) });
     }
     const [first, ...more] = spots;
-    return { op: "drill", ...first, ...(more.length && { more }), diameter: c.a.num("diameter", 0.1, 1000), depth: c.a.num("depth", 0, FAR, 0), sides: Math.round(c.a.num("sides", 0, 64, 0)), ...threadArgs(c.a) };
+    return { op: "drill", ...first, ...(more.length && { more }), depth: c.a.num("depth", 0, FAR, 0), sides: Math.round(c.a.num("sides", 0, 64, 0)), ...(c.a.bool("thread", false) ? screwArgs(c.a) : { diameter: c.a.num("diameter", 0.1, 1000) }) };
   },
   pushPull: (c) => {
     const [face, ...more] = (c.a.has("spots") ? c.a.list("spots", 200) : [c.a]).map((a) => hitOn({ ...c, a }, a.one("side", SIDES)).face);

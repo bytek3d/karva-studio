@@ -55,6 +55,9 @@ pub enum EditOp {
     Drill { point: [f32; 3], normal: [f32; 3], diameter: f32, depth: f32, sides: usize, /** verilirse `diameter` vidanın M ölçüsüdür */ #[serde(default)] thread: Option<thread::Thread>, /** `point` var olan yuvarlak deliğin merkezidir, delmeden önce doldurulur */ #[serde(default)] fill: bool, /** aynı ölçüde öteki delikler */ #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<Spot> },
     /// Yuvarlak yerin (delik, mil) çapını değiştirir; `point`, `normal`: yüzeyindeki bir nokta
     ResizeRound { point: [f32; 3], normal: [f32; 3], diameter: f32, /** aynı çapa getirilecek öteki yerler */ #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<dims::Place> },
+    /// Milin dışına ya da deliğin içine vida dişi; `point`, `normal`: yanında ya da düz ucunda bir nokta. `length` 0: baştan sona,
+    /// değilse o noktaya yakın uçtan. `diameter` vidanın M ölçüsüdür
+    ScrewThread { point: [f32; 3], normal: [f32; 3], diameter: f32, #[serde(default)] length: f32, thread: thread::Thread, #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<dims::Place> },
     /// Yüzeydeki iki yerin arasını `distance` mm yapar; yalnız `moving` olan yer kayar (bkz. mesh-core ops/dims.rs)
     SetDistance { a: dims::Place, b: dims::Place, distance: f32, moving: dims::Moving },
     Hollow { wall: f32 },
@@ -369,6 +372,17 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
             *m = w;
         }
         EditOp::SetDistance { a, b, distance, moving } => r.rebuilt = dims::set_distance(m, *a, *b, *distance, *moving)?,
+        EditOp::ScrewThread { point, normal, diameter, length, thread, more } => {
+            let mut w = m.clone();
+            let bar = mesh_core::cancel::Meter::new();
+            let all = (more.len() + 1) as f32;
+            let first = dims::Place { point: *point, normal: *normal };
+            for (k, p) in std::iter::once(&first).chain(more).enumerate() {
+                let step = bar.span(k as f32 / all, (k + 1) as f32 / all, || thread::on_round(&mut w, p.point, p.normal, *diameter, *length, thread));
+                r.rebuilt = r.rebuilt.or(step.map_err(|e| spot_error(e, p.point, more.is_empty()))?);
+            }
+            *m = w;
+        }
         EditOp::ResizeRound { point, normal, diameter, more } => {
             let bar = mesh_core::cancel::Meter::new();
             let all = (more.len() + 1) as f32;
@@ -452,7 +466,7 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         return Err("İşlem sonunda model boş kaldı".into());
     }
     // fırça büyük üçgenleri böler; her darbede bildirim göstermeye değmez
-    if m.faces.len() != before && !matches!(op, EditOp::Paint { .. } | EditOp::Sculpt { .. } | EditOp::Clay(_) | EditOp::Drill { .. } | EditOp::ResizeRound { .. } | EditOp::SetDistance { .. } | EditOp::PushPull { .. } | EditOp::Region { .. } | EditOp::HealAll { .. } | EditOp::CloseHole { .. }) {
+    if m.faces.len() != before && !matches!(op, EditOp::Paint { .. } | EditOp::Sculpt { .. } | EditOp::Clay(_) | EditOp::Drill { .. } | EditOp::ResizeRound { .. } | EditOp::ScrewThread { .. } | EditOp::SetDistance { .. } | EditOp::PushPull { .. } | EditOp::Region { .. } | EditOp::HealAll { .. } | EditOp::CloseHole { .. }) {
         r.faces = Some((before, m.faces.len()));
     }
     Ok(r)
@@ -469,7 +483,7 @@ mod tests {
                 {"op":"cut","normal":[0,0,1],"offset":5.5,"keep":"both"},{"op":"removeShell","face":3},{"op":"removeSmallShells","percent":5},
                 {"op":"paint","points":[[0,0,0]],"radius":2,"color":[255,0,0,255]},
                 {"op":"cut","normal":[0,0,1],"offset":5.5,"keep":"both","connectors":{"kind":"screw","shape":"tongue","size":3,"depth":8,"gap":0.15,"angle":0,"hold":"insert","grip":0,"flip":false,"points":[[0,0,0]]}},
-                {"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":3,"depth":0,"sides":0},{"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":5,"depth":0,"sides":0,"thread":{"pitch":0.8,"gap":0.3},"fill":true,"more":[{"point":[5,0,0],"normal":[0,0,1]}]},{"op":"resizeRound","point":[0,0,0],"normal":[1,0,0],"diameter":6},{"op":"setDistance","a":{"point":[0,0,0],"normal":[1,0,0]},"b":{"point":[9,0,0],"normal":[-1,0,0]},"distance":12,"moving":"second"},{"op":"pushPull","face":1,"distance":-2},{"op":"hollow","wall":2},
+                {"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":3,"depth":0,"sides":0},{"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":5,"depth":0,"sides":0,"thread":{"pitch":0.8,"gap":0.3},"fill":true,"more":[{"point":[5,0,0],"normal":[0,0,1]}]},{"op":"resizeRound","point":[0,0,0],"normal":[1,0,0],"diameter":6},{"op":"screwThread","point":[0,0,0],"normal":[1,0,0],"diameter":10,"length":12,"thread":{"pitch":1.5,"gap":0.3,"form":"trapezoid"},"more":[{"point":[9,0,0],"normal":[1,0,0]}]},{"op":"setDistance","a":{"point":[0,0,0],"normal":[1,0,0]},"b":{"point":[9,0,0],"normal":[-1,0,0]},"distance":12,"moving":"second"},{"op":"pushPull","face":1,"distance":-2},{"op":"hollow","wall":2},
                 {"op":"sculpt","points":[[0,0,0]],"radius":2,"strength":0.5,"brush":"grab"},
                 {"op":"clay","kind":"bend","at":[0,0,0],"center":[0,0,0],"axis":[0,0,1],"radius":5,"drag":[1,0,0],"linked":true},
                 {"op":"region","ranges":[[4,2]],"action":{"kind":"extrude","distance":2,"straight":true}},{"op":"region","ranges":[[0,1]],"action":{"kind":"heal"}},
@@ -481,7 +495,7 @@ mod tests {
                  "mapping":{"kind":"cylinder","center":[0,0],"radius":4},"keepEdges":true,"skipBase":true}},{"op":"deform","kind":"twist","amount":90}]"#,
         )
         .unwrap();
-        assert_eq!(ops.len(), 31);
+        assert_eq!(ops.len(), 32);
         assert!(matches!(ops[4], EditOp::Cut { keep: cut::Keep::Both, .. }));
     }
 }

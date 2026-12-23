@@ -57,7 +57,7 @@ function RibbonButton({ tool, on, disabled, onClick }: { tool: Tool; on: boolean
       aria-label={name}
       aria-pressed={tool.op || tool.action === "add" ? undefined : on}
       onClick={onClick}
-      className={`flex h-[70px] w-[66px] shrink-0 flex-col items-center gap-1 rounded-md border px-0.5 pt-1.5 text-center transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+      className={`flex h-[70px] w-[63px] shrink-0 flex-col items-center gap-1 rounded-md border px-0.5 pt-1.5 text-center transition-colors disabled:pointer-events-none disabled:opacity-40 ${
         on ? "border-accent bg-accent/20 text-fg" : "border-transparent text-fg hover:border-line hover:bg-panel2"
       }`}
     >

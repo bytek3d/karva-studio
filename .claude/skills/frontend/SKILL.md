@@ -84,7 +84,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Kırığı tamamla: `MeshTools.tsx` `Mend` (`region` + `mend`). Çizim etkileşimi `scene.setInteraction({kind:"draw", center, onChange})`: düzlem ilk noktada sabitlenir, sürükleme serbest çizgi, tıklama köşe.
 - Tablaya böl: `components/PlatePanel.tsx`; yazıcı listesi `PRINTERS`, son ayar `localStorage` `plateSplit`. Listeye yalnız üretici sayfasında doğrulanan ölçü eklenir.
 - `scene.frameRelief`: önizleme modelden belirgin geniş yere yayılırsa kamera uzaklaşır, vazgeçince döner.
-- Şerit düğmesi 66 px: "Ağ ve onarım" sekmesi 1360 px'te ancak sığıyor; yeni araç eklerken taşmayı ölç.
+- Şerit düğmesi 63 px: "Modelle" (20 araç) ve "Ağ ve onarım" sekmesi 1360 px'te ancak sığıyor; yeni araç eklerken taşmayı ölç.
 - Yazıcı tablası: `SceneOptions.bed` (yalnız düğme `showBed` açıkken ya da Tablaya böl panelinde), ölçü `plateOf(savedPlate())`, değişince `PLATE_EVENT`. Sığmayan model `uBig` ile kızarır (`markBig`).
 - Kesim yerleri: `plan_plate` → `scene.setCuts`; modelden taşan kenardan sürüklenir, sonuç `splitPlate.planes`. Sınır çekirdekteki `plate::layout` ile aynı: iki kesim arası en çok `room`.
 - Ölç (T): iki noktadan sonra gerçek uzunluk yazılınca `scale` işlemi gider.
@@ -131,3 +131,4 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - `SlicerButton path=…`: açık belgeye dokunmadan dosyayı slicer'a gönderir (`document::slicer_file_of`: STL/3MF/OBJ olduğu gibi, ötekiler çevrilerek). Ajan: `sliceFile`, `about`.
 - Çoklu seçim (kullanıcı kuralı): yer tıklanan araçta yeni tıklama öncekini düşürmez, birikir; yeniden tıklamak kaldırır, hepsi birlikte önizlenir ve tek katman olur. Ortak denetim `controls.tsx` `Picks`, işlemde öteki yerler `more`. Var: `drill`, `resizeRound`, `pushPull`, `closeHole`; parça/yazı/çizimde "Birden çok yere" kutusu (`usePlacing` `pins`, `scene.setPins`), çünkü orada tıklama parçayı taşır. İki yer arası ölçü (`setDistance`) tektir. Ajan: `spots`, `holes`. Yeni tıklamalı araca da ekle.
 - `prep.ts` `castRay` `EDGE` payı: ortak kenara gelen tıklama üst yüzü kaçırıp alttakine vuruyordu; payı kaldırma.
+- Vida dişi: `OptionsPanel.tsx` `ThreadTool` (`threadAt`, mil → dış, delik → iç). Standart, ölçü ve geçme payı `useThreadSize`: Delik del ile ortak. Listeler `threads.ts` `STANDARDS` (yeni standart yalnız oraya ve `st*` adına eklenir), öneri `screwFor`/`sizeIn`, ajan için ad çözme `namedSize`, hazır paylar `FITS`. En dolu hali (Özel + Uçtan) 700 px yükseklikte kaydırmasız sığmalı.

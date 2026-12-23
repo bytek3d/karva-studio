@@ -23,6 +23,7 @@ const TOOLS: Partial<Record<EditOp["op"], string>> = {
   drill: "drill",
   resizeRound: "resizeRound",
   setDistance: "resizeRound",
+  screwThread: "thread",
   pushPull: "pushPull",
   duplicate: "duplicate",
   repair: "repair",

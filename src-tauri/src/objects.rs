@@ -432,12 +432,12 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             }
             sum
         }
-        EditOp::ResizeRound { point, normal, more, .. } if !more.is_empty() => {
+        EditOp::ResizeRound { point, normal, more, .. } | EditOp::ScrewThread { point, normal, more, .. } if !more.is_empty() => {
             let all = std::iter::once(Place { point: *point, normal: *normal }).chain(more.iter().copied());
             let mut sum = OpReport::default();
             for (i, l) in by_object(all, |s| nearest(objs, s.point)) {
                 let mut op = op.clone();
-                if let EditOp::ResizeRound { point, normal, more, .. } = &mut op {
+                if let EditOp::ResizeRound { point, normal, more, .. } | EditOp::ScrewThread { point, normal, more, .. } = &mut op {
                     (*point, *normal, *more) = (l[0].point, l[0].normal, l[1..].to_vec());
                 }
                 sum.rebuilt = sum.rebuilt.or(one(objs, i, &op)?.rebuilt);
@@ -450,7 +450,7 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             }
             OpReport::default()
         }
-        EditOp::Drill { point, .. } | EditOp::ResizeRound { point, .. } | EditOp::CloseHole { point, .. } | EditOp::LayDir { point, .. } => {
+        EditOp::Drill { point, .. } | EditOp::ResizeRound { point, .. } | EditOp::ScrewThread { point, .. } | EditOp::CloseHole { point, .. } | EditOp::LayDir { point, .. } => {
             let i = nearest(objs, *point);
             one(objs, i, op)?
         }

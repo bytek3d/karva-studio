@@ -492,6 +492,13 @@ async fn round_at(state: State<'_, AppState>, face: usize, point: [f32; 3]) -> R
     tauri::async_runtime::spawn_blocking(move || state.round_at(face, point)).await.map_err(|e| e.to_string())?
 }
 
+/// Diş açılacak mil ya da delik; düz ucuna tıklanınca da bulunur
+#[tauri::command]
+async fn thread_at(state: State<'_, AppState>, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::round::Round>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.thread_at(face, point)).await.map_err(|e| e.to_string())?
+}
+
 /// Ölçüsü değiştirilecek yer: tıklanan yuvarlak ya da düz yüz ve karşısındakiler
 #[tauri::command]
 async fn dim_at(state: State<'_, AppState>, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::dims::Picked>, String> {
@@ -807,7 +814,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_page, open_log, log_ui, open_file, quick_look, mesh_buffer, buffer_piece, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, work_progress, find_defects, side_faces, rest_faces, round_at, dim_at, dim_between, round_list, centre_list, orient_plan, support_preview, support_done, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file, explore::explore_scan, explore::explore_stop, explore::explore_clear, explore::explore_list, explore::explore_thumb, explore::explore_reveal, explore::explore_turn, explore::explore_turn_done, explore::explore_delete, update::update_install])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_page, open_log, log_ui, open_file, quick_look, mesh_buffer, buffer_piece, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, work_progress, find_defects, side_faces, rest_faces, round_at, thread_at, dim_at, dim_between, round_list, centre_list, orient_plan, support_preview, support_done, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file, explore::explore_scan, explore::explore_stop, explore::explore_clear, explore::explore_list, explore::explore_thumb, explore::explore_reveal, explore::explore_turn, explore::explore_turn_done, explore::explore_delete, update::update_install])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             #[cfg(windows)]

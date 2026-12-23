@@ -137,7 +137,7 @@ Tools are grouped in a ribbon with the tabs Home, Modeling, Mesh & repair and Pa
 | Text and parts | Raised or engraved text and ready-made shapes that can follow the surface. They can be edited again later |
 | SVG / drawing | Raises, engraves or adds a ready-made drawing or your own SVG as a separate model |
 | Surface pattern | 65 patterns and 30 drawings (wood, leather, woven, geometric, stone and more) or your own SVG; on the whole model, one side, an area or a brushed spot |
-| Shape | Change a single dimension (hole or shaft diameter, wall thickness, slot width, height, hole position) without touching the rest, drill holes (several at once), optionally with M2–M30 or custom-size threads and from the centre of an existing hole (which can be filled first), push/pull flat faces, sculpting brush, clay, bend and twist |
+| Shape | Change a single dimension (hole or shaft diameter, wall thickness, slot width, height, hole position) without touching the rest, drill holes (several at once), optionally with M2–M30 or custom-size threads and from the centre of an existing hole (which can be filled first), cut screw threads outside a shaft (bolt) or inside a hole (nut): metric coarse and fine, UNC, UNF, Whitworth, pipe G, trapezoidal Tr or your own values, with adjustable fit clearance, push/pull flat faces, sculpting brush, clay, bend and twist |
 | Inspect | Ready to print? (closed body, wall thickness, overhangs, plate fit, plate contact, loose parts), section view, overhangs that need support, thin walls |
 | Color | Paint an area, brush, a whole part or everything. Colors are saved to 3MF, PLY, OBJ and OFF |
 | Layers | Every operation is a layer you can turn off, delete or double-click to change its settings |

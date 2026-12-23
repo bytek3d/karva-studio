@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { Lock, RotateCcw, Unlock, X } from "lucide-react";
 import { fmt, useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS, hexToRgba, toolById } from "../lib/tools";
-import { dimAt, dimBetween, type DimMoving, type Gap, isCloud, isFull, type Picked, type Place, planConnectors, roundAt, type RoundInfo, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3, type RegionAction } from "../lib/api";
+import { dimAt, dimBetween, type DimMoving, type Gap, isCloud, isFull, type Picked, type Place, planConnectors, roundAt, threadAt, type RoundInfo, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3, type RegionAction } from "../lib/api";
 import type { ClayKind } from "../lib/clay";
 import type { Hit, SceneView } from "../lib/scene";
 import { fmtInt, fmtNum } from "../lib/format";
@@ -20,7 +20,7 @@ import { CloseHole, Defects, Heal, Reconstruct, Remesh, Repair, SelectFaces, Sol
 import { Deform, Overhang, Section, Thickness } from "./InspectTools";
 import { memoKey, resumedOp } from "../lib/memo";
 import { useCentre } from "../lib/centre";
-import { coreOf, pitchFor, THREAD_GAP, THREADS } from "../lib/threads";
+import { coreOf, FITS, listedAs, pitchFor, screwFor, sizeIn, STANDARDS, THREAD_GAP, type Choice, type Form, type Size, type StandardId, type Thread } from "../lib/threads";
 import { PlateSplit } from "./PlatePanel";
 import { AutoOrient, SupportTool } from "./PrintTools";
 import { PrintCheck } from "./PrintCheck";
@@ -499,6 +499,166 @@ const CLEARANCE: Record<string, number> = { M2: 2.4, "M2.5": 2.9, M3: 3.4, M4: 4
 /** Delinecek yer; `filled`: yeniden düzenlenen işlemde önce doldurulan delik */
 type Spot = Hit & { filled?: boolean };
 
+const ownThread = (x: Choice): Choice => ({ ...x, standard: null });
+
+/** Diş standardı, ölçü ve geçme payı: Delik del ile Vida dişi ortak kullanır */
+function useThreadSize(from: ({ screw: number } & Thread) | null) {
+  const t = useT();
+  const [c, setC] = useState<Choice>(() =>
+    from ? { standard: listedAs(from.screw, from.pitch, from.form), form: from.form ?? "iso", d: from.screw, pitch: from.pitch } : { standard: "metric", form: "iso", d: 6, pitch: 1 }
+  );
+  const [gap, setGap] = useState(from?.gap ?? THREAD_GAP);
+  /** seçilen yerin çapı: standart değişince ona en uygun ölçü gelir */
+  const spot = useRef<{ d: number; hole: boolean } | null>(null);
+  const suggest = (d: number, hole: boolean) => {
+    spot.current = { d, hole };
+    setC((x) => (x.standard === "metric" ? screwFor(d, hole) : x.standard ? sizeIn(x.standard, d, hole) : x));
+  };
+  const names: Record<StandardId, string> = { metric: t.stMetric, metricFine: t.stFine, unc: t.stUnc, unf: t.stUnf, bsw: t.stBsw, pipe: t.stPipe, trapezoid: t.stTrap };
+  const sizes = STANDARDS.find((x) => x.id === c.standard)?.sizes;
+  const setPitch = (v: number, d = c.d) => setC({ ...c, d, pitch: +Math.min(d * 0.4, Math.max(0.2, v)).toFixed(4) });
+  const fields = (
+    <>
+      <Field label={t.stLabel}>
+        <select
+          aria-label={t.stLabel}
+          className={SELECT}
+          value={c.standard ?? "own"}
+          onChange={(e) => {
+            const id = e.target.value as StandardId | "own";
+            setC(id === "own" ? ownThread(c) : spot.current ? sizeIn(id, spot.current.d, spot.current.hole) : sizeIn(id, c.d));
+          }}
+        >
+          {STANDARDS.map((x) => (
+            <option key={x.id} value={x.id}>{names[x.id]}</option>
+          ))}
+          <option value="own">{t.drOwn}</option>
+        </select>
+      </Field>
+      {sizes ? (
+        <Field label={t.drScrew}>
+          <select aria-label={t.drScrew} className={SELECT} value={sizes.findIndex((x) => Math.abs(x.d - c.d) < 0.002 && Math.abs(x.pitch - c.pitch) < 0.002)} onChange={(e) => setC({ ...c, ...pickSize(sizes[+e.target.value]) })}>
+            {sizes.map((x, i) => (
+              <option key={x.name} value={i}>{x.name}</option>
+            ))}
+          </select>
+        </Field>
+      ) : (
+        <>
+          <Field label={t.stForm}>
+            <select aria-label={t.stForm} className={SELECT} value={c.form} onChange={(e) => setC({ ...c, form: e.target.value as Form })}>
+              <option value="iso">{t.stForm60}</option>
+              <option value="pipe">{t.stForm55}</option>
+              <option value="trapezoid">{t.stForm30}</option>
+            </select>
+          </Field>
+          <Field label={t.drScrewDia}>
+            <Num
+              label={t.drScrewDia}
+              value={c.d}
+              step={0.5}
+              onChange={(v) => {
+                const d = Math.min(200, Math.max(1, v));
+                setPitch(c.form === "iso" ? pitchFor(d) : c.pitch, d);
+              }}
+            />
+          </Field>
+          <Field label={t.drPitch}>
+            <Num label={t.drPitch} value={c.pitch} def={c.form === "iso" ? pitchFor(c.d) : undefined} step={0.25} onChange={(v) => setPitch(v)} />
+          </Field>
+        </>
+      )}
+      <Slider label={t.drGap} value={gap} def={THREAD_GAP} onChange={setGap} min={0} max={1} step={0.05} unit=" mm" nudge={0.05} />
+      <div className="flex items-center justify-between gap-2" title={`${t.fitBoth}: ${fmtNum(gap * 2, 2)} mm`}>
+        <Seg value={gap} options={[{ v: FITS.tight, label: t.fitTight }, { v: FITS.normal, label: t.fitNormal }, { v: FITS.loose, label: t.fitLoose }]} onChange={setGap} />
+        <span className="text-[11px] tabular-nums text-muted">{`↔ ${fmtNum(gap * 2, 2)} mm`}</span>
+      </div>
+    </>
+  );
+  const thread: Thread = { pitch: c.pitch, gap, ...(c.form !== "iso" && { form: c.form }) };
+  return { screw: c.d, gap, thread, core: coreOf(c.d + gap, c.pitch, c.form), suggest, fields };
+}
+const pickSize = ({ d, pitch }: Size) => ({ d, pitch });
+
+type ThreadPick = Place & { round?: RoundInfo };
+
+/** Vida dişi: mile tıklayınca dıştan, deliğe tıklayınca içten */
+function ThreadTool({ stats, busy, run, view, stale }: ToolProps) {
+  const t = useT();
+  const [from] = useState(() => resumedOp("screwThread"));
+  const size = useThreadSize(from ? { screw: from.diameter, ...from.thread } : null);
+  const [part, setPart] = useState(!!from?.length);
+  const [long, setLong] = useState(from?.length || 10);
+  const [picks, setPicks] = useState<ThreadPick[]>(() => (from ? [{ point: from.point, normal: from.normal }, ...(from.more ?? [])] : []));
+  const [none, setNone] = useState(false);
+  const last = useRef(0);
+  const change = (l: ThreadPick[]) => {
+    setPicks(l);
+    stale?.();
+  };
+  const latest = useLatest(async (h: Hit) => {
+    const n = ++last.current;
+    const r = await threadAt(h.face, h.point.toArray()).catch(() => null);
+    if (n !== last.current) return;
+    setNone(!r);
+    if (!r) return;
+    const twin = (x: ThreadPick) => !!x.round && Math.hypot(...x.round.center.map((v, i) => v - r.center[i])) < 0.05 && Math.abs(x.round.radius - r.radius) < 0.01;
+    if (!picks.length) size.suggest(r.radius * 2, r.hole);
+    change(picks.some(twin) ? picks.filter((x) => !twin(x)) : [...picks, { point: h.point.toArray(), normal: h.normal.toArray(), round: r }]);
+  });
+  useEffect(() => {
+    view()?.setInteraction({ kind: "pick", highlight: true, edge: 40, centre: "in", onPick: (h) => void latest.current(h) });
+    return () => view()?.setInteraction(null);
+  }, [view, latest]);
+  // model değişince seçilen yerler eskir
+  const model = useRef(stats);
+  useEffect(() => {
+    if (model.current === stats) return;
+    model.current = stats;
+    last.current++;
+    setPicks([]);
+  }, [stats]);
+  const r = picks[picks.length - 1]?.round;
+  useEffect(() => {
+    const rounds = picks.flatMap((p) => p.round ?? []);
+    const end = rounds[rounds.length - 1];
+    view()?.setMeasure(end ? { points: [end.at], rounds, label: `Ø ${fmtNum(end.radius * 2, 2)} mm` } : null);
+    return () => view()?.setMeasure(null);
+  }, [picks, view]);
+  const go = () => {
+    const [first, ...more] = picks.map(({ point, normal }) => ({ point, normal }));
+    if (first) void run({ op: "screwThread", ...first, diameter: size.screw, length: part ? long : 0, thread: size.thread, ...(more.length && { more }) });
+  };
+  const shafts = picks.flatMap((p) => (p.round && !p.round.hole ? p.round.radius * 2 : []));
+  const thin = shafts.some((d) => d < size.screw - size.gap - 0.05);
+  const thick = shafts.some((d) => d > size.screw + 0.3);
+  const small = picks.some((p) => p.round?.hole && size.screw + size.gap <= p.round.radius * 2 + 0.01);
+  const shallow = !small && picks.some((p) => p.round?.hole && p.round.radius * 2 > size.core + 0.1);
+  return (
+    <>
+      {none && <span className="text-[12px] text-warn">{t.scNone}</span>}
+      {picks.length > 0 && (
+        <>
+          {r && <Value label={r.hole ? t.scNut : t.scBolt}>{`Ø ${fmtNum(r.radius * 2, 2)} × ${fmtNum(r.length, 2)} mm`}</Value>}
+          {size.fields}
+          <div className="flex items-center justify-between gap-2">
+            <Seg value={part ? 1 : 0} options={[{ v: 0, label: t.scAll }, { v: 1, label: t.scPart }]} onChange={(v) => setPart(v === 1)} />
+            {part && <Num label={t.scLength} value={long} step={1} onChange={(v) => setLong(Math.max(0.5, v))} />}
+          </div>
+          {thin && <Hint>{t.scGrow}</Hint>}
+          {thick && <Hint>{t.scTurn}</Hint>}
+          {small && <Hint>{t.scSmall}</Hint>}
+          {shallow && <Hint>{t.scShallow}</Hint>}
+          <Picks n={picks.length} last={() => change(picks.slice(0, -1))} none={() => change([])} />
+          <Apply disabled={busy || small} onClick={go} />
+          <Hint>{size.screw < 6 ? t.drSmall : t.drThreadTip}</Hint>
+        </>
+      )}
+      {!picks.length && <Hint>{t.hintThread}</Hint>}
+    </>
+  );
+}
+
 function Drill({ busy, run, view, toolHit, stale }: ToolProps) {
   const t = useT();
   const [from] = useState(() => resumedOp("drill"));
@@ -507,11 +667,8 @@ function Drill({ busy, run, view, toolHit, stale }: ToolProps) {
   const [depth, setDepth] = useState(from && from.depth > 0 ? from.depth : 5);
   const [sides, setSides] = useState(from?.sides ?? 0);
   const [threaded, setThreaded] = useState(!!from?.thread);
-  const [screw, setScrew] = useState(from?.thread ? from.diameter : 6);
-  const [pitch, setPitch] = useState(from?.thread?.pitch ?? pitchFor(6));
-  /** listede olmayan çap ya da adım */
-  const [own, setOwn] = useState(!!from?.thread && THREADS.find((x) => x[0] === from.diameter)?.[1] !== from.thread.pitch);
-  const [gap, setGap] = useState(from?.thread?.gap ?? THREAD_GAP);
+  const size = useThreadSize(from?.thread ? { screw: from.diameter, ...from.thread } : null);
+  const { screw, gap } = size;
   const [fill, setFill] = useState(!!from?.fill);
   const [centre, setCentre] = useCentre();
   /** birlikte açılacak yerler, tıklama sırasıyla */
@@ -524,13 +681,13 @@ function Drill({ busy, run, view, toolHit, stale }: ToolProps) {
   const wide = threaded ? screw + gap : dia;
   /** bu delikte alınacak malzeme kalmıyor */
   const loose = (h: Hit) => !fill && !!h.centre?.open && h.centre.shape === "round" && wide <= h.centre.size[0] + 0.01;
-  const half = threaded && !fill && spots.some((h) => h.centre?.open && h.centre.shape === "round" && !loose(h) && h.centre.size[0] > coreOf(wide, pitch) + 0.1);
+  const half = threaded && !fill && spots.some((h) => h.centre?.open && h.centre.shape === "round" && !loose(h) && h.centre.size[0] > size.core + 0.1);
   const canFill = spots.some((h) => (h.centre ? h.centre.open && h.centre.shape === "round" : h.filled));
   const tight = spots.some(loose);
   const drill = async (list: Spot[]) => {
     if (!list.length || list.some(loose)) return;
     const [first, ...more] = list.map((h) => ({ point: h.point.toArray(), normal: h.normal.toArray(), ...(fill && (h.centre ? h.centre.open && h.centre.shape === "round" : h.filled) && { fill: true }) }));
-    if (await run({ op: "drill", ...first, diameter: threaded ? screw : dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides: threaded ? 0 : sides, ...(threaded && { thread: { pitch, gap } }), ...(more.length && { more }) })) setSpots([]);
+    if (await run({ op: "drill", ...first, diameter: threaded ? screw : dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides: threaded ? 0 : sides, ...(threaded && { thread: size.thread }), ...(more.length && { more }) })) setSpots([]);
   };
   const change = (list: Spot[]) => {
     setSpots(list);
@@ -556,42 +713,12 @@ function Drill({ busy, run, view, toolHit, stale }: ToolProps) {
     view()?.setRounds(spots.map((h) => ({ at: h.point.toArray(), dir: h.normal.toArray(), radius: wide / 2 })));
     return () => view()?.setRounds([]);
   }, [spots, wide, view]);
-  const pick = (d: number) => {
-    setScrew(d);
-    setPitch(pitchFor(d));
-  };
   return (
     <>
       <Check label={t.drThread} value={threaded} def={false} onChange={setThreaded} />
       {threaded ? (
         <>
-          <Field label={t.drScrew}>
-            <select
-              aria-label={t.drScrew}
-              className={SELECT}
-              value={own ? "own" : screw}
-              onChange={(e) => {
-                setOwn(e.target.value === "own");
-                if (e.target.value !== "own") pick(+e.target.value);
-              }}
-            >
-              {THREADS.map(([d, p]) => (
-                <option key={d} value={d}>{`M${d} × ${p}`}</option>
-              ))}
-              <option value="own">{t.drOwn}</option>
-            </select>
-          </Field>
-          {own && (
-            <>
-              <Field label={t.drScrewDia}>
-                <Num label={t.drScrewDia} value={screw} step={1} onChange={(v) => pick(Math.min(200, Math.max(1, v)))} />
-              </Field>
-              <Field label={t.drPitch}>
-                <Num label={t.drPitch} value={pitch} def={pitchFor(screw)} step={0.25} onChange={(v) => setPitch(+Math.min(screw * 0.4, Math.max(0.2, v)).toFixed(3))} />
-              </Field>
-            </>
-          )}
-          <Slider label={t.drGap} value={gap} def={THREAD_GAP} onChange={setGap} min={0} max={0.8} step={0.05} unit=" mm" nudge={0.05} />
+          {size.fields}
           <Hint>{screw < 6 ? t.drSmall : t.drThreadTip}</Hint>
         </>
       ) : (
@@ -1437,6 +1564,8 @@ function Options({ id, ...p }: ToolProps & { id: string }) {
       return <PushPull key={p.toolHit?.face} {...p} />;
     case "drill":
       return <Drill {...p} />;
+    case "thread":
+      return <ThreadTool {...p} />;
     case "resizeRound":
       return <ResizeRound {...p} />;
     case "printCheck":

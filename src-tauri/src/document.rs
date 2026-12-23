@@ -586,6 +586,13 @@ impl AppState {
         Ok(mesh_core::ops::round::find_near(&objs[i].mesh, local, point))
     }
 
+    /// Tıklanan yerin diş açılabilecek mili ya da deliği
+    pub fn thread_at(&self, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::round::Round>, String> {
+        let objs = self.objects()?;
+        let (i, local) = objects::locate(&objs, face)?;
+        Ok(mesh_core::ops::thread::target(&objs[i].mesh, local, point))
+    }
+
     /// Tıklanan yer ve karşısındaki yüzeyler (ölçü değiştirme)
     pub fn dim_at(&self, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::dims::Picked>, String> {
         let objs = self.objects()?;

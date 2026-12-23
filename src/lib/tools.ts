@@ -91,6 +91,7 @@ export const RIBBON: RibbonTab[] = [
         tools: [
           { id: "pushPull", key: "toolPushPull", shortcut: "p" },
           { id: "drill", key: "toolDrill", shortcut: "d" },
+          { id: "thread", key: "toolThread" },
           { id: "resizeRound", key: "toolResizeRound" },
           { id: "hollow", key: "toolHollow", shortcut: "h" },
           { id: "sculpt", key: "toolSculpt", shortcut: "k" },

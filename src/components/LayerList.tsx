@@ -11,6 +11,7 @@ import { IconButton } from "./ui";
 const TOOL: Record<string, string> = {
   layFlatFace: "layFlat",
   setDistance: "resizeRound",
+  screwThread: "thread",
   layDir: "layFlat",
   removeSmallShells: "removeShells",
   healAll: "defects",

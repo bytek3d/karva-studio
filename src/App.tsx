@@ -568,7 +568,7 @@ export default function App() {
         view()?.showRelief(true);
       }
       // fırça ve seçimde yükleme perdesi göstermeden çalış
-      const quiet = drag || ["paint", "sculpt", "clay", "pushPull", "drill", "resizeRound", "setDistance", "fillShell", "fillRegion", "layFlatFace", "layDir", "region", "closeHole"].includes(op.op) || (op.op === "addShape" && (op.mode ?? "new") === "new");
+      const quiet = drag || ["paint", "sculpt", "clay", "pushPull", "drill", "resizeRound", "screwThread", "setDistance", "fillShell", "fillRegion", "layFlatFace", "layDir", "region", "closeHole"].includes(op.op) || (op.op === "addShape" && (op.mode ?? "new") === "new");
       if (!quiet) setBusy(t.working);
       try {
         if (!edit) await dropEdit();

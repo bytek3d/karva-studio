@@ -95,3 +95,4 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-23 (14): birden çok yer birlikte: delik del (dişli, doldurmalı dahil), çap değiştirme, yüzey it/çek, delik kapatma, parça/yazı/çizim ekleme; ajan `spots`/`holes`. 0.4.0 ile çıktı.
 - 2026-12-23: 0.4.0 (Windows ve Linux): (8)–(14) arasındaki bütün işler. Uygulama içi güncelleme 0.3.1 → 0.4.0 ile gerçek kurulumda denenebilir.
 - 2026-12-23: macOS desteği kaldırıldı (kod, paket ayarı, CI, belgeler); hedef Windows, Linux deneme amaçlı.
+- 2026-12-23 (15): Vida dişi aracı: milin dışına (erkek) ve deliğin içine (dişi), baştan sona ya da uçtan, geçme payı (sıkı/normal/gevşek), standartlar (metrik normal/ince, UNC, UNF, BSW, boru G, trapez Tr, elle); ajan komutu `thread`. Gerçek baskıyla denenmedi; konik boru dişi (NPT, R), sol diş ve çok ağızlı vida yok. Yeni sürüm çıkmadı.

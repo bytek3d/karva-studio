@@ -352,6 +352,13 @@ const ART: Record<string, ReactNode> = {
       {line("M13 5l6 3M13 9l6 3", "#fff", 1.3)}
     </>
   ),
+  thread: (
+    <>
+      <polygon points="8,3 24,3 26.500,6.500 26.500,10.500 5.500,10.500 5.500,6.500" fill="var(--art-1)" stroke={INK} strokeLinejoin="round" />
+      <path d="M10.500 10.500h11v17l-2.500 3h-6l-2.500-3z" fill="var(--art-2)" stroke={INK} strokeLinejoin="round" />
+      {line("M9 16.500l14-3M9 21l14-3M9 25.500l14-3M10.500 29.500l11-2.500", G, 2.2)}
+    </>
+  ),
   resizeRound: (
     <>
       <g stroke={INK} strokeLinejoin="round">

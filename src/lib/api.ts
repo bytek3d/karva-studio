@@ -1,3 +1,4 @@
+import type { Thread } from "./threads";
 import type { Bvh, Prepared } from "./prep";
 import type { Grip } from "./clay";
 import { prepare } from "./prepare";
@@ -375,9 +376,11 @@ export type EditOp =
   | { op: "sharpen"; amount: number }
   | { op: "decimate"; ratio: number }
   | { op: "cut"; normal: Vec3; offset: number; keep: "below" | "above" | "both"; connectors?: Connectors }
-  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number; /** dişli delik: `diameter` vidanın ölçüsü */ thread?: { pitch: number; gap: number }; /** `point` var olan deliğin merkezidir, önce doldurulur */ fill?: boolean; /** aynı ölçüde öteki delikler */ more?: { point: Vec3; normal: Vec3; fill?: boolean }[] }
+  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number; /** dişli delik: `diameter` vidanın ölçüsü */ thread?: Thread; /** `point` var olan deliğin merkezidir, önce doldurulur */ fill?: boolean; /** aynı ölçüde öteki delikler */ more?: { point: Vec3; normal: Vec3; fill?: boolean }[] }
   /** `point`, `normal`: yuvarlak yerin yüzeyinde bir nokta (bkz. `roundAt`) */
   | { op: "resizeRound"; point: Vec3; normal: Vec3; diameter: number; more?: Place[] }
+  /** Milin dışına ya da deliğin içine diş; `length` 0: baştan sona, değilse `point`e yakın uçtan */
+  | { op: "screwThread"; point: Vec3; normal: Vec3; diameter: number; length: number; thread: Thread; more?: Place[] }
   /** Yalnız `moving` olan yer kayar (bkz. mesh-core ops/dims.rs) */
   | { op: "setDistance"; a: Place; b: Place; distance: number; moving: DimMoving }
   | { op: "duplicate"; count: number }
@@ -597,6 +600,8 @@ export interface RoundInfo {
   at: Vec3;
   normal: Vec3;
 }
+/** Diş açılacak tam yuvarlak mil ya da delik; düz ucuna tıklanınca da bulunur */
+export const threadAt = (face: number, point: Vec3) => invoke<RoundInfo | null>("thread_at", { face, point });
 export const roundAt = (face: number, point: Vec3) => invoke<RoundInfo | null>("round_at", { face, point });
 /** Açıklığın (delik, cep ağzı) ya da düz yüzün merkezi */
 export interface Centre {

@@ -34,6 +34,7 @@ const TIPS: Record<string, [string, string]> = {
   cut: ["Modeli düzlemle ikiye böler; istenirse pin, tırnak ya da vida yuvası ekler.", "Cuts the model with a plane and can add pins, snaps or screw holes."],
   pushPull: ["Düz bir yüzeyi çekip uzatır ya da itip kısaltır.", "Pulls a flat face out or pushes it in."],
   drill: ["Tıkladığınız yere istediğiniz çapta delik açar; isterseniz seçtiğiniz vidanın dişini de açar.", "Drills a hole where you click and can cut threads for the screw you choose."],
+  thread: ["Milin dışına (erkek) ya da deliğin içine (dişi) vida dişi açar. Tıkladığınız yere göre kendisi seçer.", "Cuts a screw thread outside a shaft (bolt) or inside a hole (nut). It picks the kind from where you click."],
   resizeRound: ["Tek bir yerin ölçüsünü değiştirir: delik çapı, duvar kalınlığı, yuva genişliği, yükseklik ya da deliğin yeri. Geri kalan aynı kalır.", "Changes one dimension only: a hole diameter, wall thickness, slot width, height or a hole position. The rest stays the same."],
   printCheck: ["Baskıyı bozabilecek yerleri tek seferde denetler; her satırda yerini gösterir ya da düzeltecek aracı açar.", "Checks everything that could spoil the print in one go; each line shows the spot or opens the tool that fixes it."],
   hollow: ["İçini boşaltıp yalnız belirlediğiniz et kalınlığını bırakır.", "Empties the inside and leaves walls of the thickness you set."],
