@@ -726,8 +726,10 @@ const Value = ({ label, children }: { label: string; children: ReactNode }) => (
   </Field>
 );
 
-function Measure({ stats, view }: ToolProps) {
+function Measure({ stats, busy, run, view, target, names }: ToolProps) {
   const t = useT();
+  /** iki nokta arasının olması gereken uzunluğu */
+  const [real, setReal] = useState<number | null>(null);
   const [pts, setPts] = useState<Hit[]>([]);
   // model değişince noktalar geçersiz
   useEffect(() => setPts([]), [stats]);
@@ -739,6 +741,12 @@ function Measure({ stats, view }: ToolProps) {
   const wall = a && !b ? view()?.thickness(a) : null;
   const dist = b && a.point.distanceTo(b.point);
   const mm = (x: number) => `${fmtNum(x, 2)} mm`;
+  useEffect(() => setReal(null), [pts]);
+  const factor = dist && real ? real / dist : 1;
+  // ölçülen model seçili değilse yanlış model büyümesin
+  const off = !!b && target !== null && [a, b].some((h) => view()?.objectAt(h.face) !== target);
+  const canScale = !busy && !off && Math.abs(factor - 1) > 1e-5;
+  const scale = () => run({ op: "scale", x: factor, y: factor, z: factor });
   useEffect(() => {
     const v = view();
     v?.setMeasure(a ? { points: pts.map((h) => h.point.toArray()), label: dist !== undefined ? mm(dist) : wall ? `${t.measWall}: ${mm(wall)}` : "•" } : null);
@@ -755,6 +763,13 @@ function Measure({ stats, view }: ToolProps) {
             </Value>
           ))}
           <Value label={t.measAngle}>{fmtNum((a.normal.angleTo(b.normal) * 180) / Math.PI, 1)}°</Value>
+          <div data-keep className="flex w-full flex-col gap-2 border-t border-line pt-2.5">
+            <Field label={t.measReal}>
+              <Num label={t.measReal} value={real ?? dist} step={1} onChange={(v) => setReal(Math.max(0, v))} onEnter={() => canScale && scale()} />
+            </Field>
+            <Hint>{off ? t.measOther : target === null && names.length > 1 ? t.measAll : t.measScaleTip}</Hint>
+          </div>
+          <Apply disabled={!canScale} onClick={scale} />
         </>
       )}
       {wall != null && <Value label={t.measWall}>{mm(wall)}</Value>}

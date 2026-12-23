@@ -351,6 +351,13 @@ async fn plan_connectors(
     tauri::async_runtime::spawn_blocking(move || state.plan_connectors(normal, offset, &connectors, auto, target)).await.map_err(|e| e.to_string())?
 }
 
+/// Tablaya bölmede kesimlerin yeri
+#[tauri::command]
+async fn plan_plate(state: State<'_, AppState>, plate: mesh_core::ops::plate::Plate, target: Option<usize>) -> Result<mesh_core::ops::plate::Layout, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.plan_plate(&plate, target)).await.map_err(|e| e.to_string())?
+}
+
 /// Bozuk görünen küçük yerler; yüzler birleşik ağın numaralarıyla
 #[tauri::command]
 async fn find_defects(state: State<'_, AppState>, angle: f32) -> Result<Vec<Vec<u32>>, String> {
@@ -551,7 +558,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             crash::fatal(&format!("Başlatılamadı: {e}"));

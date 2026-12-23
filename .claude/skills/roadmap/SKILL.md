@@ -82,3 +82,4 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-23: yüzeyden birleştirmede yumuşak kenarlı düz taban seçilebiliyor (`cup.3mf`), yuvarlak alan (çap, yüzeyin ortasına oturtma). Yuvarlak alanla "Arayı doldur" yalnız testte denendi.
 - 2026-12-23 (2): onarım açık taramayı yelpaze gibi kapatmıyor (`1494dis.stl`); "Var olan yüzeyi koru" ve "Dış kenarı da kapat" seçenekleri; önceki katman kapanınca yüzeyden birleştirme doğru yüzde kalıyor (yeni projelerde).
 - 2026-12-23 (3): açık kenar görünümü, katman kaydırıcısı, "Uçları kapat" (tarama boş kalır), Kırığı tamamla (simetri, düz yüzler, çevre, çizim), Tablaya böl (yazıcı listesi, pinli), dosya açılınca tablaya ortalama. Bilinen: uç kapatma `1494dis.stl`de ~15 sn; tırtıklı kenarda birkaç yüz kesişen üçgen kalır. Gerçek kırık taramayla denenmedi.
+- 2026-12-23 (4): ölçüyle ölçekleme (Ölç aracında), yazıcı tablasını gösterme, tablaya bölmede sürüklenebilir kesim yerleri.

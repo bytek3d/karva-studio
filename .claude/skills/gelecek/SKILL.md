@@ -32,10 +32,8 @@ Yeni fikir şu soruların çoğuna "evet" demeli:
 ### A. Az emek, çok fayda
 | Fikir | Ne yapar | Dayandığı yer |
 |---|---|---|
-| **Yazıcı seçimi** | Tabla ölçüsü (hazır liste + elle); sığmayan modeli işaretler | tabla çizimi, `arrange` |
 | **İşlem tarifi** | Katman listesini kaydet, başka dosyaya uygula | `layers.rs`, `.3bc` |
 | **Toplu işlem** | Bir klasörü onar, dönüştür, tarif uygula | `io`, işlem tarifi |
-| **Ölçüyle ölçekle** | İki nokta seç, gerçek uzunluğu yaz, model ona göre ölçeklenir | ölçüm aracı, `transform` |
 | **Dizi çoğalt** | Doğrusal ve dairesel çoğaltma | `objects.rs` |
 | **Hizala** | Modelleri yüzeyden, merkezden, kenardan hizala | `transform`, yüzey seçimi |
 | **Hazır kalıplar** | İsimlik, anahtarlık, QR kod, kutu + kapak, etiket; ölçüler ayarlı | `shapes`, `text`, `boolean` |
@@ -44,7 +42,6 @@ Yeni fikir şu soruların çoğuna "evet" demeli:
 | Fikir | Ne yapar | Dikkat |
 |---|---|---|
 | **Fotoğraftan kabartma / litofan** | Resmi düz ya da silindirik yüzeye işler | Desen motoru (`pattern`, `wrap`) yükseklik haritasıyla genişler; resim çözme tarayıcıda yapılabilir |
-| **Büyük modeli böl** | Tablaya sığacak parçalara kendisi böler, bağlantıları koyar | Yazıcı seçimi ister; `cut` + `connect` |
 | **Kenar yuvarlatma ve pah** | Seçilen keskin kenarı yuvarlar | Üçgen ağda zor; önce düz iki yüz arasındaki kenarla sınırla |
 | **Kafes / Voronoi gövde** | Hafif, delikli dekoratif gövde | Izgara tabanlı (`hollow`, `scan`); bellek sınırı |
 | **Taramayı modelle karşılaştır** | İki yüzeyin farkını renkle gösterir, hizalar | `topo::Surface::closest`; en yakın nokta hizalaması |

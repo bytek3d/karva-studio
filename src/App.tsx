@@ -1,3 +1,4 @@
+import { PLATE_EVENT, plateOf, savedPlate } from "./components/PlatePanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
@@ -793,7 +794,17 @@ export default function App() {
   /** araçların ve bilgi panelinin göreceği ölçüler: seçili model ya da tüm tabla */
   // kapalı modelde komşuluk boşuna kurulmasın
   const hasOpen = !!stats?.openEdges;
-  const viewOpts = useMemo(() => ({ ...sceneOpts, openEdges: sceneOpts.openEdges && hasOpen }), [sceneOpts, hasOpen]);
+  // yazıcı tablası: düğmeyle ya da bölme aracı açıkken
+  const [bed, setBed] = useState(() => plateOf(savedPlate()));
+  useEffect(() => {
+    const f = () => setBed(plateOf(savedPlate()));
+    window.addEventListener(PLATE_EVENT, f);
+    return () => window.removeEventListener(PLATE_EVENT, f);
+  }, []);
+  const [showBed, setShowBed] = useState(() => localStorage.getItem("showBed") === "1");
+  useEffect(() => localStorage.setItem("showBed", showBed ? "1" : "0"), [showBed]);
+  const bedOn = showBed || (mode === "editor" && tool === "splitPlate");
+  const viewOpts = useMemo(() => ({ ...sceneOpts, openEdges: sceneOpts.openEdges && hasOpen, bed: bedOn ? bed : null }), [sceneOpts, hasOpen, bedOn, bed]);
   // bu araçlar aynı kesme düzlemini kullanır
   const canLayer = !!stats && !(mode === "editor" && ["section", "cut"].includes(tool ?? ""));
   const activeStats = selected !== null ? (objects[selected]?.stats ?? stats) : stats;
@@ -916,6 +927,7 @@ export default function App() {
               <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
                 <ViewToolbar
                   options={sceneOpts}
+                  bed={{ on: bedOn, size: bed, toggle: () => setShowBed(!showBed) }}
                   setOptions={(o) => setSceneOpts((s) => ({ ...s, ...o }))}
                   onView={(v) => vp.current?.view()?.setView(v)}
                   onFit={() => vp.current?.view()?.setView("iso")}

@@ -15,7 +15,7 @@ const TIPS: Record<string, [string, string]> = {
   autoOrient: ["Tablaya en geniş oturan duruşu kendisi bulur.", "Finds the position with the largest contact on the plate."],
   dropToPlate: ["Havada ya da tablanın altında kalan modeli tablaya oturtur.", "Brings a floating or sunken model onto the plate."],
   center: ["Modeli tablanın ortasına alır, yüksekliğini değiştirmez.", "Moves the model to the middle of the plate; height stays."],
-  measure: ["İki nokta arasını, açıyı ve et kalınlığını ölçer.", "Measures distance, angle and wall thickness."],
+  measure: ["İki nokta arasını, açıyı ve et kalınlığını ölçer. Gerçek uzunluğu yazınca modeli ona göre ölçekler.", "Measures distance, angle and wall thickness. Enter the real length to scale the model to it."],
   wire: ["Modeli oluşturan üçgenleri gösterir ya da gizler.", "Shows or hides the triangles of the model."],
   section: ["Modeli bir düzlemden kesilmiş gibi gösterir; içini görürsünüz, model değişmez.", "Shows the model as if cut open so you can look inside. The model stays intact."],
   overhang: ["Baskıda destek isteyen, aşağı bakan yüzeyleri kırmızı gösterir.", "Marks downward faces that need support in red."],

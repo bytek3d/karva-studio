@@ -479,6 +479,14 @@ impl AppState {
         mesh_core::ops::connect::plan(&m, normal, offset, k, auto)
     }
 
+    /// Tablaya bölmenin kesim yerleri
+    pub fn plan_plate(&self, plate: &mesh_core::ops::plate::Plate, target: Option<usize>) -> Result<mesh_core::ops::plate::Layout, String> {
+        let objs = self.objects()?;
+        let i = target.or((objs.len() == 1).then_some(0)).ok_or("Önce bir model seçin")?;
+        let m = objs.get(i).ok_or("Geçersiz model")?.mesh.clone();
+        mesh_core::ops::plate::layout(&m, plate)
+    }
+
     /// Bozuk görünen yerler; yüz numaraları birleşik ağa göre
     pub fn find_defects(&self, angle: f32) -> Result<Vec<Vec<u32>>, String> {
         let mut from = 0;

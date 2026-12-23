@@ -22,9 +22,22 @@ export interface SceneOptions {
   dark: boolean;
   /** açık kenarları modele zıt renkle göster */
   openEdges?: boolean;
+  /** yazıcı tablası (en, boy, yükseklik): çerçevesi çizilir, sığmayan model kızarır */
+  bed?: Vec3 | null;
   /** düzenlemede tabla sabit: z = 0, merkez (0, 0) */
   fixedPlate?: boolean;
 }
+
+/** Tablaya bölme kesimleri: düzlemin modelden taşan kenarından tutulup sürüklenir */
+export interface CutsView {
+  planes: number[][];
+  /** iki kesim arasında kalabilecek en uzun parça */
+  room: Vec3;
+  min: Vec3;
+  max: Vec3;
+  onMove: (axis: number, index: number, at: number) => void;
+}
+const MAX_BIG = 16;
 
 export interface Hit {
   face: number;
@@ -371,6 +384,7 @@ export class SceneView {
   /** modele tıklanınca (boşluğa tıklanınca null) */
   onSelect: ((i: number | null) => void) | null = null;
   /** seçili model sürüklenirken yalnız onun köşeleri gölgelendiricide taşınır */
+  private bigUniforms = { uBig: { value: Array.from({ length: MAX_BIG }, () => new THREE.Vector2()) }, uBigCount: { value: 0 } };
   private partUniforms = { uPart: { value: new THREE.Matrix4() }, uPartRange: { value: new THREE.Vector2(0, 0) } };
   private snapEvent: PointerEvent | null = null;
   private measure: { group: THREE.Group; mid: THREE.Vector3; label: HTMLDivElement } | null = null;
@@ -419,14 +433,15 @@ export class SceneView {
         "#include <color_vertex>",
         "#include <color_vertex>\n#if defined(USE_COLOR_ALPHA) || defined(USE_COLOR)\n  vColor.rgb = pow(vColor.rgb, vec3(2.2));\n#endif\n  vStrokePos = position;\n  int corner = gl_VertexID % 3;\n  vBary = vec3(corner == 0, corner == 1, corner == 2);"
       );
-      Object.assign(sh.uniforms, this.strokeUniforms, this.partUniforms, this.wireUniforms, this.cutUniforms);
+      Object.assign(sh.uniforms, this.strokeUniforms, this.partUniforms, this.wireUniforms, this.cutUniforms, this.bigUniforms);
       sh.vertexShader =
         "attribute float aHide;\nattribute float aFlip;\nvarying float vFlip;\nvarying vec3 vStrokePos;\nvarying vec3 vBary;\nuniform mat4 uPart;\nuniform vec2 uPartRange;\n" +
+        `varying float vBig;\nuniform vec2 uBig[${MAX_BIG}];\nuniform int uBigCount;\n` +
         sh.vertexShader
           .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n  bool inPart = float(gl_VertexID) >= uPartRange.x && float(gl_VertexID) < uPartRange.y;\n  if (inPart) objectNormal = mat3(uPart) * objectNormal;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\n  if (inPart) transformed = (uPart * vec4(transformed, 1.0)).xyz;\n  if (aHide > 0.5) transformed = vec3(0.0);\n  vFlip = aFlip;");
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\n  if (inPart) transformed = (uPart * vec4(transformed, 1.0)).xyz;\n  if (aHide > 0.5) transformed = vec3(0.0);\n  vFlip = aFlip;\n  vBig = 0.0;\n  for (int i = 0; i < uBigCount; i++) if (float(gl_VertexID) >= uBig[i].x && float(gl_VertexID) < uBig[i].y) vBig = 1.0;");
       sh.fragmentShader =
-        `varying vec3 vStrokePos;\nvarying vec3 vBary;\nvarying float vFlip;\nuniform float uWire;\nuniform float uCut;\nuniform vec4 uStroke[${MAX_STROKE}];\nuniform int uStrokeCount;\nuniform vec3 uStrokeColor;\n` +
+        `varying float vBig;\nvarying vec3 vStrokePos;\nvarying vec3 vBary;\nvarying float vFlip;\nuniform float uWire;\nuniform float uCut;\nuniform vec4 uStroke[${MAX_STROKE}];\nuniform int uStrokeCount;\nuniform vec3 uStrokeColor;\n` +
         sh.fragmentShader
           .replace(
             "#include <dithering_fragment>",
@@ -447,6 +462,7 @@ export class SceneView {
           .replace(
           "#include <color_fragment>",
           `#include <color_fragment>
+  if (vBig > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.07, 0.08), 0.45);
   for (int i = 0; i < ${MAX_STROKE}; i++) {
     if (i >= uStrokeCount) break;
     if (distance(vStrokePos, uStroke[i].xyz) <= uStroke[i].w) { diffuseColor.rgb = uStrokeColor; break; }
@@ -676,14 +692,14 @@ export class SceneView {
     if ((prev.smooth !== this.opts.smooth || open) && this.buffers) this.build();
     this.wireUniforms.uWire.value = this.opts.wireframe ? 1 : 0;
     if (prev.openEdges !== this.opts.openEdges) this.drawOpenEdges();
-    this.plate.visible = this.opts.plate;
+    this.plate.visible = this.opts.plate || !!this.opts.bed;
     this.axes.visible = this.opts.axes;
     if (prev.dark !== this.opts.dark) {
       const c = this.opts.dark ? SELECT_COLOR.dark : SELECT_COLOR.light;
       this.outline.setColor(c);
       this.frame.material.color.set(c);
     }
-    if (prev.dark !== this.opts.dark || prev.fixedPlate !== this.opts.fixedPlate) this.buildPlate();
+    if (prev.bed?.join() !== this.opts.bed?.join() || prev.dark !== this.opts.dark || prev.fixedPlate !== this.opts.fixedPlate) this.buildPlate();
     this.dirty = true;
   }
 
@@ -789,6 +805,12 @@ export class SceneView {
     const r = on && this.relief;
     if (this.relief) this.relief.visible = on;
     if (this.model) this.model.visible = !r;
+    // sonucun yüz numaraları başkadır
+    if (r) this.bigUniforms.uBigCount.value = 0;
+    else this.markBig(this.opts.bed ?? null);
+    if (this.cuts) this.cuts.group.visible = !r;
+    // kırmızı/yeşil özgün model içindir; sonuç gösterilirken nötr
+    for (const o of this.plate.children) if (o.userData.bed) ((o as THREE.LineSegments).material as THREE.LineBasicMaterial).color.set(r ? 0x9aa0a6 : o.userData.bed);
     if (this.pattern) this.pattern.visible = !r;
     if (r) {
       this.picked.visible = false;
@@ -920,6 +942,25 @@ export class SceneView {
     model.geometry.boundingSphere = sphere;
   }
 
+  /** Tablaya hiçbir duruşta (çeyrek dönüş dahil) sığmayan modelleri işaretler */
+  private markBig(bed: Vec3 | null): boolean {
+    const box = this.model?.geometry.boundingBox;
+    const u = this.bigUniforms;
+    u.uBigCount.value = 0;
+    if (!bed || !box) return false;
+    const fits = (d: number[]) => d[2] <= bed[2] + 0.01 && ((d[0] <= bed[0] + 0.01 && d[1] <= bed[1] + 0.01) || (d[0] <= bed[1] + 0.01 && d[1] <= bed[0] + 0.01));
+    const list = this.objects.length ? this.objects.map((o, i) => ({ d: [0, 1, 2].map((k) => o.max[k] - o.min[k]), r: this.faceRange(i) })) : [{ d: box.getSize(new THREE.Vector3()).toArray(), r: this.faceRange(null) }];
+    const big = list.filter((o) => !fits(o.d)).slice(0, MAX_BIG);
+    big.forEach((o, i) => u.uBig.value[i].set(o.r[0] * 3, o.r[1] * 3));
+    // köşe paylaşan ağda numaralar yüze göre değildir: hepsi sığmıyorsa bütünü boyanır
+    if (this.model?.geometry.index) {
+      if (big.length === list.length) u.uBig.value[0].set(0, 1e9);
+      else return big.length > 0;
+    }
+    u.uBigCount.value = big.length;
+    return big.length > 0;
+  }
+
   private buildPlate() {
     for (const g of [this.plate, this.axes]) {
       g.children.forEach((c) => {
@@ -938,7 +979,8 @@ export class SceneView {
         : Math.max(box.max.x - box.min.x, box.max.y - box.min.y);
     // tabla: 10'un katı, modelin en az 1.6 katı
     const step = size > 400 ? 50 : size > 100 ? 10 : size > 20 ? 5 : 1;
-    const span = Math.max(Math.ceil((size * 1.6) / (step * 10)) * step * 10, step * 10);
+    const bed = this.opts.bed;
+    const span = Math.max(Math.ceil((Math.max(size * 1.6, bed ? Math.max(bed[0], bed[1]) * 1.1 : 0)) / (step * 10)) * step * 10, step * 10);
     const z = box && !fixed ? box.min.z : 0;
     const cx = box && !fixed ? (box.min.x + box.max.x) / 2 : 0;
     const cy = box && !fixed ? (box.min.y + box.max.y) / 2 : 0;
@@ -955,7 +997,22 @@ export class SceneView {
       o.renderOrder = -1;
       this.plate.add(o);
     }
-    this.plate.visible = this.opts.plate;
+    if (bed) {
+      const big = this.markBig(bed);
+      const [x, y, h] = [bed[0] / 2, bed[1] / 2, bed[2]];
+      const at = (sx: number, sy: number, up: number) => new THREE.Vector3(cx + sx * x, cy + sy * y, z + up);
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      const color = big ? 0xe5484d : 0x1fa463;
+      const lines = (pts: THREE.Vector3[], opacity: number) => {
+        const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+        l.userData.bed = color;
+        this.plate.add(l);
+      };
+      const ring = (up: number) => corners.flatMap((c, i) => [at(c[0], c[1], up), at(corners[(i + 1) % 4][0], corners[(i + 1) % 4][1], up)]);
+      lines(ring(0), 1);
+      lines([...ring(h), ...corners.flatMap((c) => [at(c[0], c[1], 0), at(c[0], c[1], h)])], 0.35);
+    } else this.markBig(null);
+    this.plate.visible = this.opts.plate || !!bed;
 
     const len = Math.max(size * 0.6, 10);
     const ax = new THREE.AxesHelper(len);
@@ -1277,6 +1334,76 @@ export class SceneView {
     label.style.transform = `translate(${((v.x + 1) / 2) * this.host.clientWidth}px, ${((1 - v.y) / 2) * this.host.clientHeight}px) translate(-50%, calc(-100% - 10px))`;
   }
 
+  private cuts: { spec: CutsView; group: THREE.Group } | null = null;
+  private cutDrag: { mesh: THREE.Mesh; axis: number; i: number; from: number; at: number; origin: THREE.Vector3 } | null = null;
+  setCuts(spec: CutsView | null) {
+    // sürüklerken gelen eski plan tutulan düzlemi silmesin
+    if (this.cutDrag && spec) return;
+    if (this.cutDrag) this.controls.enabled = true;
+    this.cutDrag = null;
+    if (this.cuts) {
+      this.scene.remove(this.cuts.group);
+      this.cuts.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        (m.material as THREE.Material)?.dispose();
+      });
+      this.cuts = null;
+    }
+    this.dirty = true;
+    if (!spec) return;
+    const group = new THREE.Group();
+    const size = spec.max.map((x, k) => x - spec.min[k]);
+    const over = Math.hypot(...size) * 0.05;
+    spec.planes.forEach((list, axis) =>
+      list.forEach((at, i) => {
+        const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+        const geo = new THREE.PlaneGeometry(size[u] + 2 * over, size[v] + 2 * over);
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffa726, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+        const e = [0, 1, 2].map((k) => new THREE.Vector3().setComponent(k, 1));
+        mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(e[u], e[v], e[axis]));
+        mesh.position.set(...(spec.min.map((x, k) => (k === axis ? at : (x + spec.max[k]) / 2)) as Vec3));
+        mesh.userData = { axis, i };
+        mesh.renderOrder = 5;
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xffa726 })));
+        group.add(mesh);
+      })
+    );
+    this.scene.add(group);
+    this.cuts = { spec, group };
+    group.visible = !this.relief;
+  }
+  /** Fare altındaki kesim düzlemi; önünde model varsa yok sayılır */
+  private cutPlaneAt(e: PointerEvent) {
+    if (!this.cuts?.group.visible) return null;
+    this.aim(e);
+    const c = this.raycaster.intersectObjects(this.cuts.group.children, false)[0];
+    if (!c) return null;
+    const h = this.hit(e);
+    return h && h.point.distanceTo(this.camera.position) < c.distance - 1e-3 ? null : c;
+  }
+  private moveCut(e: PointerEvent) {
+    const d = this.cutDrag!;
+    const { spec } = this.cuts!;
+    this.aim(e);
+    // fare ışınına, tutulan noktadan geçen eksen çizgisi üstünde en yakın yer
+    const { origin: o, direction: r } = this.raycaster.ray;
+    const w = d.origin.clone().sub(o);
+    const a = new THREE.Vector3().setComponent(d.axis, 1);
+    const b = a.dot(r);
+    const den = 1 - b * b;
+    if (den < 1e-3) return;
+    const list = spec.planes[d.axis];
+    const prev = d.i ? list[d.i - 1] : spec.min[d.axis];
+    const next = d.i + 1 < list.length ? list[d.i + 1] : spec.max[d.axis];
+    const room = spec.room[d.axis];
+    const [lo, hi] = [Math.max(prev + 1, next - room), Math.min(next - 1, prev + room)];
+    if (lo > hi) return;
+    d.at = Math.min(hi, Math.max(lo, d.from + (b * r.dot(w) - a.dot(w)) / den));
+    d.mesh.position.setComponent(d.axis, d.at);
+    this.dirty = true;
+  }
+
   // çizim: düzlem ilk noktada sabitlenir, sonra bakış dönse de aynı düzlemde sürer
   private drawing: { plane: THREE.Plane; dir: THREE.Vector3; points: THREE.Vector3[]; line: THREE.Line } | null = null;
   private drawFrom: { x: number; y: number } | null = null;
@@ -1311,6 +1438,18 @@ export class SceneView {
   }
 
   private onDown(e: PointerEvent) {
+    const plane = e.button === 0 ? this.cutPlaneAt(e) : null;
+    if (plane) {
+      cancelAnimationFrame(this.turn);
+      const mesh = plane.object as THREE.Mesh;
+      const { axis, i } = mesh.userData as { axis: number; i: number };
+      const from = this.cuts!.spec.planes[axis][i];
+      this.cutDrag = { mesh, axis, i, from, at: from, origin: plane.point.clone() };
+      this.controls.enabled = false;
+      this.renderer.domElement.style.cursor = "grabbing";
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+      return;
+    }
     if (this.interaction?.kind === "draw" && e.button === 0) {
       cancelAnimationFrame(this.turn);
       this.drawFrom = { x: e.clientX, y: e.clientY };
@@ -1397,6 +1536,8 @@ export class SceneView {
   }
 
   private onMove(e: PointerEvent) {
+    if (this.cutDrag) return this.moveCut(e);
+    if (this.cuts && e.buttons === 0) this.renderer.domElement.style.cursor = this.cutPlaneAt(e) ? "grab" : "";
     if (this.drawFrom && this.interaction?.kind === "draw") {
       if (Math.hypot(e.clientX - this.drawFrom.x, e.clientY - this.drawFrom.y) < 5) return;
       this.drawFrom = { x: e.clientX, y: e.clientY };
@@ -1514,6 +1655,14 @@ export class SceneView {
   }
 
   private onUp(e: PointerEvent) {
+    if (this.cutDrag && e.button === 0) {
+      const d = this.cutDrag;
+      this.cutDrag = null;
+      this.controls.enabled = true;
+      this.renderer.domElement.style.cursor = "";
+      if (Math.abs(d.at - d.from) > 1e-3) this.cuts?.spec.onMove(d.axis, d.i, d.at);
+      return;
+    }
     if (this.drawFrom && e.button === 0) {
       this.drawFrom = null;
       const d = this.drawing;
@@ -2752,7 +2901,7 @@ export class SceneView {
   /** PNG ekran görüntüsü */
   snapshot(): string {
     // tutamaçlar ve vurgular görüntüye girmez
-    const extras = [this.rests, this.tc.getHelper(), this.turner.group, this.cutMove.getHelper(), this.cutTurn.group, this.pullMove.getHelper(), this.partMove.getHelper(), this.highlight, this.picked, this.ghost, ...(this.pattern ? [this.pattern] : []), this.frame, this.brush, this.grabLine, ...(this.measure ? [this.measure.group] : []), ...(this.conn ? [this.conn.group] : []), ...(this.cut ? [this.cut.group] : [])];
+    const extras = [...(this.cuts ? [this.cuts.group] : []), this.rests, this.tc.getHelper(), this.turner.group, this.cutMove.getHelper(), this.cutTurn.group, this.pullMove.getHelper(), this.partMove.getHelper(), this.highlight, this.picked, this.ghost, ...(this.pattern ? [this.pattern] : []), this.frame, this.brush, this.grabLine, ...(this.measure ? [this.measure.group] : []), ...(this.conn ? [this.conn.group] : []), ...(this.cut ? [this.cut.group] : [])];
     const vis = extras.map((o) => o.visible);
     extras.forEach((o) => (o.visible = false));
     this.renderer.render(this.scene, this.camera);

@@ -17,6 +17,20 @@ pub struct Plate {
     /// her kesit yüzüne en çok kaç bağlantı
     #[serde(default)]
     pub count: usize,
+    /// kullanıcının seçtiği kesim yerleri (eksen başına, küçükten büyüğe); yoksa burada seçilir
+    #[serde(default)]
+    pub planes: Option<[Vec<f32>; 3]>,
+}
+
+/// Bölmenin planı: arayüz kesim yerlerini bununla gösterir
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    pub planes: [Vec<f32>; 3],
+    /// iki kesim arasında kalabilecek en uzun parça
+    pub room: [f32; 3],
+    /// parçalar tablaya çeyrek dönük konur
+    pub turn: bool,
 }
 
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
@@ -41,8 +55,7 @@ fn pieces(len: f32, room: f32, pin: f32) -> usize {
     }
 }
 
-/// Dönen: parçalar (ayrı pinler en sonda tek ağda) ve özet
-pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
+pub fn layout(m: &Mesh, o: &Plate) -> Result<Layout, String> {
     if o.size.iter().any(|x| !(10.0..=5000.0).contains(x)) {
         return Err("Tabla ölçüleri 10 ile 5000 mm arasında olmalı".into());
     }
@@ -69,7 +82,28 @@ pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
     if total(n) > MAX_PARTS {
         return Err("Model 200'den çok parçaya bölünür. Tabla ölçüsünü büyütün.".into());
     }
-    let planes: Vec<Vec<f32>> = (0..3).map(|k| places(m, k, n[k], [bb.min[k], bb.max[k]], room[k] - pin, conn)).collect();
+    let net = [0, 1, 2].map(|k| if n[k] > 1 { room[k] - pin } else { room[k] });
+    if let Some(own) = &o.planes {
+        for k in 0..3 {
+            let stops: Vec<f32> = [bb.min[k]].into_iter().chain(own[k].iter().copied()).chain([bb.max[k]]).collect();
+            // `!(..)`: sayı olmayan değer de geri çevrilsin
+            if stops.windows(2).any(|w| !(w[1] - w[0] > 0.1 && w[1] - w[0] <= net[k] + 0.01)) {
+                return Err("Kesim yerleri bu tablaya uymuyor. Kesimleri sıfırlayın.".into());
+            }
+        }
+        if own.iter().map(|p| p.len() + 1).product::<usize>() > MAX_PARTS {
+            return Err("Model 200'den çok parçaya bölünür. Tabla ölçüsünü büyütün.".into());
+        }
+        return Ok(Layout { planes: own.clone(), room: net, turn });
+    }
+    Ok(Layout { planes: [0, 1, 2].map(|k| places(m, k, n[k], [bb.min[k], bb.max[k]], net[k], conn)), room: net, turn })
+}
+
+/// Dönen: parçalar (ayrı pinler en sonda tek ağda) ve özet
+pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
+    let Layout { planes, turn, .. } = layout(m, o)?;
+    let conn = o.connectors.as_ref().filter(|_| o.count > 0);
+    let n = [0, 1, 2].map(|k| planes[k].len() + 1);
     let mut bodies = vec![m.clone()];
     let mut dowels: Vec<Mesh> = Vec::new();
     let mut r = Report { grid: n, ..Default::default() };
@@ -179,7 +213,7 @@ fn places(m: &Mesh, axis: usize, n: usize, [min, max]: [f32; 2], room: f32, conn
 
 /// Kesitteki bağlantı yerleri ve hiç bağlantı alamayan bölme sayısı. Sonraki eksenlerin kesitine denk gelen yer
 /// kullanılmaz, yoksa pin ikiye bölünür.
-fn joints(b: &Mesh, axis: usize, at: f32, k: &Connectors, count: usize, planes: &[Vec<f32>]) -> (Vec<[f32; 3]>, usize) {
+fn joints(b: &Mesh, axis: usize, at: f32, k: &Connectors, count: usize, planes: &[Vec<f32>; 3]) -> (Vec<[f32; 3]>, usize) {
     let Ok(p) = connect::plan(b, AXES[axis], at, k, Some(50)) else { return (Vec::new(), 0) };
     let long = if k.shape == connect::Shape::Tongue { 3.0 } else { 1.5 };
     let clear = k.size * long / 2.0 + k.gap + 1.5;
@@ -261,7 +295,7 @@ mod tests {
         let m = slab([400.0, 300.0, 30.0]);
         let size = [180.0, 180.0, 180.0];
         for kind in [None, Some(Kind::Pin), Some(Kind::Dowel), Some(Kind::Snap)] {
-            let (parts, r) = split(&m, &Plate { size, connectors: kind.map(conn), count: 2 }).unwrap();
+            let (parts, r) = split(&m, &Plate { size, connectors: kind.map(conn), count: 2, planes: None }).unwrap();
             println!("{kind:?} {r:?}");
             assert_eq!((r.grid, r.parts, r.bare), ([3, 2, 1], 6, 0));
             let v = check(&parts, size);
@@ -287,21 +321,39 @@ mod tests {
             t.translate([c[0] + 15.0 - d[0], c[1] + s * 45.0 - d[1], c[2] - d[2]]);
             m = boolean::boolean(&m, &t, boolean::Kind::Subtract).unwrap();
         }
-        let (parts, r) = split(&m, &Plate { size: [200.0; 3], connectors: Some(conn(Kind::Pin)), count: 2 }).unwrap();
+        let (parts, r) = split(&m, &Plate { size: [200.0; 3], connectors: Some(conn(Kind::Pin)), count: 2, planes: None }).unwrap();
         check(&parts, [200.0; 3]);
         let x = parts[1].aabb().size()[0];
         assert!(r.joints == 2 && x > 124.0 && x < 146.0, "{r:?} {x}");
     }
 
     #[test]
+    fn own_planes_are_used_and_checked() {
+        let m = slab([400.0, 100.0, 30.0]);
+        let x0 = m.aabb().min[0];
+        let mut o = Plate { size: [256.0; 3], connectors: Some(conn(Kind::Pin)), count: 2, planes: None };
+        let l = layout(&m, &o).unwrap();
+        assert_eq!((l.planes[0].len(), l.planes[1].len(), l.room[0]), (1, 0, 250.0));
+        o.planes = Some([vec![x0 + 160.0], vec![], vec![]]);
+        let (parts, r) = split(&m, &o).unwrap();
+        check(&parts, o.size);
+        assert_eq!((r.parts, r.joints), (2, 2));
+        assert!((parts[1].aabb().size()[0] - 240.0).abs() < 0.1);
+        for bad in [140.0, 260.0, f32::NAN] {
+            o.planes = Some([vec![x0 + bad], vec![], vec![]]);
+            assert!(split(&m, &o).is_err());
+        }
+    }
+
+    #[test]
     fn turned_plate_and_refusals() {
         let m = slab([200.0, 240.0, 10.0]);
         let size = [250.0, 210.0, 220.0];
-        let (parts, r) = split(&m, &Plate { size, connectors: None, count: 0 }).unwrap();
+        let (parts, r) = split(&m, &Plate { size, connectors: None, count: 0, planes: None }).unwrap();
         assert_eq!((parts.len(), r.parts), (1, 1));
         check(&parts, size);
-        assert!(split(&m, &Plate { size: [256.0; 3], connectors: None, count: 0 }).is_err());
-        assert!(split(&m, &Plate { size: [10.0; 3], connectors: None, count: 0 }).is_err());
-        assert!(split(&m, &Plate { size: [f32::NAN; 3], connectors: None, count: 0 }).is_err());
+        assert!(split(&m, &Plate { size: [256.0; 3], connectors: None, count: 0, planes: None }).is_err());
+        assert!(split(&m, &Plate { size: [10.0; 3], connectors: None, count: 0, planes: None }).is_err());
+        assert!(split(&m, &Plate { size: [f32::NAN; 3], connectors: None, count: 0, planes: None }).is_err());
     }
 }

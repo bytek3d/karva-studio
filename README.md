@@ -42,7 +42,7 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 |---|---|
 | Bozuk alan | Bozuk yere tıklayın: çevresinin eğimine göre yeniden örülür. Bozukları bulup tek tek ya da topluca onarma, tek deliği tıklayarak kapatma |
 | Kırığı tamamla | Kırılan yüzeyi boyayın: eksik parça simetrik sağlam taraftan, çevredeki düz yüzlerden ya da sizin çiziminizden tamamlanır |
-| Tablaya böl | Büyük modeli seçilen yazıcının tablasına sığan, istenirse birbirine geçen parçalara ayırır; hazır yazıcı listesi ve özel ölçü |
+| Tablaya böl | Büyük modeli seçilen yazıcının tablasına sığan, istenirse birbirine geçen parçalara ayırır; hazır yazıcı listesi ve özel ölçü. Kesim yerleri sürüklenebilir, yazıcı tablası ekranda gösterilebilir |
 | Seçim | Fırça, kenarlarla sınırlı alan ya da parça seçimi; seçileni onar, yumuşat, düzleştir, kaldır/göm, yeniden ör, sadeleştir, boya, sil, ayrı model yap |
 | Ağ | Eşit üçgenlerle yeniden örme, tek kapalı gövde olarak baştan katılama ve kalınlaştırma |
 | Taramadan katı | Üçgeni olmayan nokta bulutunu kapalı gövdeye çevirir: her yanı taranmış, altı açık ya da tek yüzlü. Başıboş noktalar atılır, eksikler kapanır, renkler korunur |
@@ -55,7 +55,7 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | Bağlantı | Kesilen parçalara pin, ayrı pin, tırnaklı geçme ya da M2–M8 vida yuvası (plastiğe diş, ısıl insert, somun). Yerler otomatik ya da kesite tıklayarak seçilir. |
 | Çoklu model | Aynı tablaya model ekle (+ ya da sürükle-bırak), tıklayarak seç, çoğalt, tablaya diz, parçalara ayır, birleştir. 3MF'de ayrı nesne olarak kaydedilir. |
 | Malzeme tahmini | %20 dolulukta yaklaşık gram (PLA), bilgi kartında. |
-| Ölçüm | İki nokta arası mesafe, X/Y/Z farkı ve açı; köşe ve kenarlara yapışır. Tek tıkla et kalınlığı. |
+| Ölçüm | İki nokta arası mesafe, X/Y/Z farkı ve açı; köşe ve kenarlara yapışır. Tek tıkla et kalınlığı. Gerçek uzunluğu yazınca model ona göre ölçeklenir. |
 | İçini boşalt | Seçilen duvar kalınlığını bırakıp içini boşaltır; boşaltma deliği yalnız ilk duvardan açılabilir. |
 | Önizleme | Modeli değiştiren araçlar önce sonucu gösterir; Uygula deyince modele işlenir, Vazgeç deyince model olduğu gibi kalır |
 | Katmanlar | Her işlem listede bir katmandır: kapatılır, silinir ya da çift tıklanıp ayarları değiştirilir |

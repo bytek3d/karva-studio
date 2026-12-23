@@ -84,3 +84,6 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Tablaya böl: `components/PlatePanel.tsx`; yazıcı listesi `PRINTERS`, son ayar `localStorage` `plateSplit`. Listeye yalnız üretici sayfasında doğrulanan ölçü eklenir.
 - `scene.frameRelief`: önizleme modelden belirgin geniş yere yayılırsa kamera uzaklaşır, vazgeçince döner.
 - Şerit düğmesi 66 px: "Ağ ve onarım" sekmesi 1360 px'te ancak sığıyor; yeni araç eklerken taşmayı ölç.
+- Yazıcı tablası: `SceneOptions.bed` (yalnız düğme `showBed` açıkken ya da Tablaya böl panelinde), ölçü `plateOf(savedPlate())`, değişince `PLATE_EVENT`. Sığmayan model `uBig` ile kızarır (`markBig`).
+- Kesim yerleri: `plan_plate` → `scene.setCuts`; modelden taşan kenardan sürüklenir, sonuç `splitPlate.planes`. Sınır çekirdekteki `plate::layout` ile aynı: iki kesim arası en çok `room`.
+- Ölç (T): iki noktadan sonra gerçek uzunluk yazılınca `scale` işlemi gider.

@@ -337,6 +337,14 @@ export interface SplitPlate {
   size: Vec3;
   connectors: Connectors | null;
   count: number;
+  /** elle seçilen kesim yerleri; yoksa çekirdek seçer */
+  planes?: [number[], number[], number[]] | null;
+}
+
+export interface PlateLayout {
+  planes: [number[], number[], number[]];
+  room: Vec3;
+  turn: boolean;
 }
 
 export type RegionAction =
@@ -445,5 +453,6 @@ export const sideFaces = async (dirs: Vec3[], angle: number, visible: boolean, t
 export const addFiles = (paths: string[]) => invoke<EditResult>("add_files", { paths });
 export const undoRedo = (redo: boolean) => invoke<EditResult>("undo_redo", { redo });
 /** `auto`: yerleri arka uç seçsin (sayı); null ise `connectors.points` denetlenir */
+export const planPlate = (plate: SplitPlate, target: number | null) => invoke<PlateLayout>("plan_plate", { plate, target });
 export const planConnectors = (normal: Vec3, offset: number, connectors: Connectors, auto: number | null, target: number | null) =>
   invoke<ConnectorPlan>("plan_connectors", { normal, offset, connectors, auto, target });

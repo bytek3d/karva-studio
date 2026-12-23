@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import type { Connectors, SplitPlate, Vec3 } from "../lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { planPlate, type Connectors, type PlateLayout, type SplitPlate, type Vec3 } from "../lib/api";
 import { fmt, useT } from "../lib/i18n";
 import { fmtNum } from "../lib/format";
 import { resumedOp } from "../lib/memo";
-import { Apply, dimsOf, Field, Hint, Num, Seg, SELECT } from "./controls";
+import { Apply, dimsOf, Field, Hint, Num, Seg, SELECT, SmallBtn } from "./controls";
 import type { ToolProps } from "./OptionsPanel";
 
 /** Yazıcıların baskı alanı (mm), üreticilerin sayfalarından */
@@ -70,7 +70,10 @@ function grid(dims: Vec3, o: SplitPlate): number[] {
   return all(b) < all(a) ? b : a;
 }
 
-export function PlateSplit({ stats, busy, run, target, names }: ToolProps) {
+/** Yazıcı değişince ekrandaki tabla da değişsin */
+export const PLATE_EVENT = "karva-plate";
+
+export function PlateSplit({ stats, busy, run, view, target, names }: ToolProps) {
   const t = useT();
   const [s, setS] = useState<Saved>(() => {
     const o = resumedOp("splitPlate");
@@ -81,14 +84,59 @@ export function PlateSplit({ stats, busy, run, target, names }: ToolProps) {
     const same = plateOf(last).every((v, k) => Math.abs(v - own[k]) < 1e-3);
     return { ...last, ...(same ? {} : { printer: "own", own }), ...(c ? { joint: c.kind as Joint, shape: c.shape, size: c.size, depth: c.depth, gap: c.gap, count: o.count } : { joint: "none" }) };
   });
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(s)), [s]);
+  useEffect(() => {
+    localStorage.setItem(KEY, JSON.stringify(s));
+    window.dispatchEvent(new Event(PLATE_EVENT));
+  }, [s]);
   const set = (x: Partial<Saved>) => setS((o) => ({ ...o, ...x }));
   const plate = plateOf(s);
-  const op = plateOp(s);
+  const op = useMemo(() => plateOp(s), [s]);
   const dims = dimsOf(stats);
   const g = grid(dims, op);
   const n = g[0] * g[1] * g[2];
   const pick = target == null && names.length > 1;
+  const [plan, setPlan] = useState<PlateLayout | null>(null);
+  /** elle taşınan kesimler; ayar ya da model değişince yeniden seçilir */
+  const [own, setOwn] = useState<PlateLayout["planes"] | null>(null);
+  const resumed = useRef(resumedOp("splitPlate")?.planes ?? null);
+  useEffect(() => {
+    setPlan(null);
+    setOwn(null);
+    if (pick || n < 2) return;
+    let live = true;
+    const id = window.setTimeout(() => {
+      const planes = resumed.current;
+      resumed.current = null;
+      planPlate(op, target).then(
+        (p) => {
+          if (!live) return;
+          setPlan(p);
+          if (planes) setOwn(planes);
+        },
+        () => {}
+      );
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+  }, [op, stats, target, pick, n]);
+  const planes = own ?? plan?.planes ?? null;
+  useEffect(() => {
+    const v = view();
+    v?.setCuts(
+      plan && planes
+        ? {
+            planes,
+            room: plan.room,
+            min: stats.aabb.min,
+            max: stats.aabb.max,
+            onMove: (axis, i, at) => setOwn(planes.map((l, k) => (k === axis ? l.map((x, j) => (j === i ? at : x)) : l)) as PlateLayout["planes"]),
+          }
+        : null
+    );
+  }, [plan, planes, stats, view]);
+  useEffect(() => () => view()?.setCuts(null), [view]);
   const num = (label: string, key: "size" | "depth" | "gap" | "margin" | "count", step: number, min: number, max: number) => (
     <Field label={label}>
       <Num label={label} value={s[key]} def={DEF[key]} step={step} onChange={(v) => set({ [key]: Math.min(max, Math.max(min, key === "count" ? Math.round(v) : v)) })} />
@@ -152,7 +200,8 @@ export function PlateSplit({ stats, busy, run, target, names }: ToolProps) {
           : `${dims.map((d) => fmtNum(d, 0)).join(" × ")} mm: ${n < 2 ? t.plateFits : fmt(t.plateInto, { g: g.join(" × "), n })}`}
       </Hint>
       <Hint>{t.plateTip}</Hint>
-      <Apply disabled={busy || pick || n < 2} onClick={() => run(op)} />
+      {own && <SmallBtn onClick={() => setOwn(null)}>{t.plateReset}</SmallBtn>}
+      <Apply disabled={busy || pick || n < 2} onClick={() => run(own ? { ...op, planes: own } : op)} />
     </>
   );
 }
