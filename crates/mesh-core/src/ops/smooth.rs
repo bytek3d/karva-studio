@@ -73,6 +73,60 @@ pub fn sharpen(m: &mut Mesh, amount: f32) {
     }
 }
 
+/// `sharpen`, yalnız `sel` yüzlerinde; alanın kenarında etki söner, dışı değişmez
+pub fn sharpen_region(m: &mut Mesh, sel: &[u32], amount: f32) -> Result<(), String> {
+    let on = selected(m, sel)?;
+    let (mut inner, mut all) = (vec![0u32; m.vertices.len()], vec![0u32; m.vertices.len()]);
+    for (f, on) in m.faces.iter().zip(&on) {
+        for &v in f {
+            inner[v as usize] += *on as u32;
+            all[v as usize] += 1;
+        }
+    }
+    // köşenin payı: tümüyle içerideki komşuların oranı (alan kenarı 0, bir içi ~yarım, ortası 1)
+    let full: Vec<bool> = inner.iter().zip(&all).map(|(a, b)| a == b).collect();
+    let adj = vertex_neighbors(m);
+    let mut sharp = m.clone();
+    sharpen(&mut sharp, amount);
+    for v in (0..m.vertices.len()).filter(|&v| full[v]) {
+        let near = &adj[v];
+        let w = near.iter().filter(|&&u| full[u as usize]).count() as f32 / near.len().max(1) as f32;
+        for k in 0..3 {
+            m.vertices[v][k] += w * (sharp.vertices[v][k] - m.vertices[v][k]);
+        }
+    }
+    Ok(())
+}
+
+fn selected(m: &Mesh, sel: &[u32]) -> Result<Vec<bool>, String> {
+    if sel.is_empty() {
+        return Err("Önce bir alan seçin".into());
+    }
+    let mut on = vec![false; m.faces.len()];
+    for &f in sel {
+        *on.get_mut(f as usize).ok_or("Geçersiz yüz")? = true;
+    }
+    Ok(on)
+}
+
+/// `subdivide`, yalnız `sel` yüzlerinde; sınırdaki komşular da bölünür ki ağ kapalı kalsın
+pub fn subdivide_region(m: &mut Mesh, sel: &[u32], max_faces: usize) -> Result<(), String> {
+    selected(m, sel)?;
+    if m.faces.len() + sel.len() * 6 > max_faces {
+        return Err(format!("Sonuç çok büyük olur ({} üçgen)", m.faces.len() + sel.len() * 3));
+    }
+    let mut mid: HashMap<(u32, u32), u32> = HashMap::with_capacity(sel.len() * 2);
+    for &f in sel {
+        let t = m.faces[f as usize];
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            mid.entry(crate::stats::edge_key(a, b)).or_insert_with(|| super::refine::add_on_edge(m, a, b, 0.5));
+        }
+    }
+    super::refine::split_edges(m, &mid, |_| {});
+    Ok(())
+}
+
 /// Her üçgeni dörde böler (kenar ortası). Yüz sınırı aşılırsa hata.
 pub fn subdivide(m: &mut Mesh, max_faces: usize) -> Result<(), String> {
     if m.faces.len() * 4 > max_faces {
@@ -112,6 +166,33 @@ mod tests {
     use super::*;
     use crate::io::tests::cube;
     use crate::stats::compute;
+
+    #[test]
+    fn regions_leave_the_rest_alone() {
+        let mut m = cube();
+        for _ in 0..3 {
+            subdivide(&mut m, 100_000).unwrap();
+        }
+        // dalgalı üst yüz
+        let hi = m.aabb().max[2];
+        let top: Vec<u32> = (0..m.faces.len() as u32).filter(|&f| m.tri(f as usize).iter().all(|p| p[2] == hi)).collect();
+        for (i, v) in m.vertices.iter_mut().enumerate() {
+            if v[2] == hi {
+                v[2] += (i % 3) as f32 * 0.05;
+            }
+        }
+        let (was, s0) = (m.clone(), compute(&m));
+        sharpen_region(&mut m, &top, 1.0).unwrap();
+        let moved: Vec<usize> = (0..m.vertices.len()).filter(|&i| m.vertices[i] != was.vertices[i]).collect();
+        assert!(!moved.is_empty() && moved.iter().all(|&i| was.vertices[i][2] >= hi));
+        assert!(compute(&m).watertight);
+        let mut m = was.clone();
+        subdivide_region(&mut m, &top, 100_000).unwrap();
+        let s = compute(&m);
+        assert!(s.watertight && s.flipped_edges == 0 && (s.volume - s0.volume).abs() < 1e-3);
+        assert!(m.faces.len() > was.faces.len() + top.len() * 3 && m.faces.len() < was.faces.len() + top.len() * 4);
+        assert!(subdivide_region(&mut m, &[], 100_000).is_err() && sharpen_region(&mut m, &[u32::MAX], 1.0).is_err());
+    }
 
     #[test]
     fn subdivide_then_smooth() {

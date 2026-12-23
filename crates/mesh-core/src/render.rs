@@ -290,7 +290,10 @@ fn png_dump() {
     let dir = std::env::var("DUMP_DIR").unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into());
     for f in std::env::var("DUMP_FILES").unwrap_or_default().split(';').filter(|s| !s.is_empty()) {
         let m = crate::io::load(std::path::Path::new(f)).unwrap();
-        let png = encode_png(&render(&m, 256, &View::default()));
+        // DUMP_VIEW="yaw,pitch,zoom,panx,pany,boy" ile yakından bakılır
+        let v: Vec<f32> = std::env::var("DUMP_VIEW").unwrap_or_default().split(',').filter_map(|x| x.parse().ok()).collect();
+        let (view, size) = if let [yaw, pitch, zoom, x, y, size] = v[..] { (View { yaw, pitch, zoom, pan: [x, y] }, size as u32) } else { (View::default(), 256) };
+        let png = encode_png(&render(&m, size, &view));
         let out = std::path::Path::new(&dir).join(format!("{}.png", std::path::Path::new(f).file_stem().unwrap().to_string_lossy()));
         std::fs::write(&out, png).unwrap();
         println!("{}", out.display());

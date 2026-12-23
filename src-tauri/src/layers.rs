@@ -92,10 +92,29 @@ struct Anchor {
 }
 
 /// Arka arkaya gelince tek katmanda toplanan işlemler
-const GROUPED: [&str; 6] = ["paint", "sculpt", "clay", "fillRegion", "fillShell", "move"];
+const GROUPED: [&str; 7] = ["paint", "sculpt", "brushSmooth", "clay", "fillRegion", "fillShell", "move"];
 
 /// İşlemin adı (`EditOp`'un arayüzdeki "op" değeri). `Debug` çıktısının ilk sözcüğü; gerisi yazılmaz
 fn name(op: &EditOp) -> String {
+    use crate::edit::RegionAction as R;
+    // fırçayla kullanılan araç listede kendi adıyla görünür
+    let own = match op {
+        EditOp::Region { action, .. } => match action {
+            R::Sharpen { .. } => "sharpen",
+            R::Subdivide => "subdivide",
+            R::Thicken { .. } => "thicken",
+            R::Decimate { .. } => "decimate",
+            R::Remesh { .. } => "remesh",
+            R::Heal => "heal",
+            R::Mend { .. } => "mend",
+            _ => "",
+        },
+        EditOp::Sculpt { brush: mesh_core::ops::sculpt::Brush::Smooth, .. } => "brushSmooth",
+        _ => "",
+    };
+    if !own.is_empty() {
+        return own.into();
+    }
     use std::fmt::Write;
     struct Head(String);
     impl Write for Head {

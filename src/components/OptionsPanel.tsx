@@ -4,10 +4,12 @@ import * as THREE from "three";
 import { Lock, RotateCcw, Unlock, X } from "lucide-react";
 import { fmt, useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS, hexToRgba, toolById } from "../lib/tools";
-import { isCloud, planConnectors, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3 } from "../lib/api";
+import { isCloud, planConnectors, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3, type RegionAction } from "../lib/api";
 import type { ClayKind } from "../lib/clay";
 import type { Hit, SceneView } from "../lib/scene";
-import { fmtNum } from "../lib/format";
+import { fmtInt, fmtNum } from "../lib/format";
+import { toRanges } from "../lib/topology";
+import { useArea, Where } from "./AreaBrush";
 import { ToolArt } from "./ToolArt";
 import { IconButton } from "./ui";
 import { Texture } from "./TexturePanel";
@@ -81,10 +83,10 @@ function MoveRotate({ kind, busy, run, view }: ToolProps & { kind: "move" | "rot
 }
 
 const UNITS: [string, number][] = [
-  ["inç → mm", 25.4],
+  ["in → mm", 25.4],
   ["cm → mm", 10],
   ["m → mm", 1000],
-  ["mm → inç", 1 / 25.4],
+  ["mm → in", 1 / 25.4],
 ];
 
 function Scale({ stats, busy, run, view }: ToolProps) {
@@ -779,13 +781,14 @@ function Measure({ stats, busy, run, view, target, names }: ToolProps) {
   );
 }
 
-function Sculpt({ stats, run, view }: ToolProps) {
+/** `only`: tek fırçayla (Yumuşat aracının fırçası) */
+function Sculpt({ stats, run, view, only }: ToolProps & { only?: SculptBrush }) {
   const t = useT();
   const diag = Math.hypot(...dimsOf(stats)) || 1;
   const [min, max] = [Math.max(diag / 200, 0.2), Math.max(diag / 3, 1)];
   const [radius, setRadius] = useState(() => +(diag / 14).toFixed(1) || 1);
   const [strength, setStrength] = useState(0.4);
-  const [brush, setBrush] = useState<SculptBrush>("raise");
+  const [brush, setBrush] = useState<SculptBrush>(only ?? "raise");
   const latest = useLatest(run);
   useEffect(() => {
     view()?.setInteraction({ kind: "paint", grab: brush === "grab", radius, color: [31, 164, 99], onStroke: (points) => latest.current({ op: "sculpt", points, radius, strength, brush }) });
@@ -801,10 +804,10 @@ function Sculpt({ stats, run, view }: ToolProps) {
   ];
   return (
     <>
-      <Seg value={brush} options={brushes} onChange={setBrush} />
+      {!only && <Seg value={brush} options={brushes} onChange={setBrush} />}
       <Slider label={t.optRadius} value={radius} def={+(diag / 14).toFixed(1) || 1} onChange={setRadius} min={min} max={max} step={0.1} />
       {brush !== "grab" && <Slider label={t.optStrength} value={strength} def={0.4} onChange={setStrength} min={0.05} max={1} step={0.05} />}
-      <Hint>{t.hintSculpt}</Hint>
+      <Hint>{only ? t.hintSmoothBrush : t.hintSculpt}</Hint>
     </>
   );
 }
@@ -968,6 +971,9 @@ function Simple(p: ToolProps & { id: string }) {
   const [edge, setEdge] = useState(from.smooth?.keep ?? lastEdge);
   const [amount, setAmount] = useState(from.sharpen?.amount ?? 0.6);
   const [ratio, setRatio] = useState(from.decimate ? Math.round(from.decimate.ratio * 100) : 50);
+  const area = useArea({ stats, view: p.view, stale: p.stale, fixed: !["sharpen", "decimate", "subdivide"].includes(id) || !!(from.sharpen || from.decimate) });
+  const [brush, setBrush] = useState(false);
+  const region = (action: RegionAction) => run({ op: "region", ranges: toRanges(area.sel), action });
   switch (id) {
     case "mirror":
       return (
@@ -990,8 +996,16 @@ function Simple(p: ToolProps & { id: string }) {
         </>
       );
     case "smooth":
+      if (brush)
+        return (
+          <>
+            <Where on set={setBrush} />
+            <Sculpt {...p} only="smooth" />
+          </>
+        );
       return (
         <>
+          {!from.smooth && <Where on={false} set={setBrush} />}
           <Slider label={t.optIterations} value={iters} def={5} onChange={setIters} min={1} max={50} step={1} />
           <Slider label={t.optStrength} value={strength} def={0.5} onChange={setStrength} min={0.1} max={0.7} step={0.05} />
           <Check label={t.optKeepEdges} value={keep} onChange={setKeep} def={true} />
@@ -1002,35 +1016,38 @@ function Simple(p: ToolProps & { id: string }) {
     case "sharpen":
       return (
         <>
+          {area.ui}
           <Slider label={t.optAmount} value={amount} def={0.6} onChange={setAmount} min={0.1} max={2} step={0.05} />
-          <Apply disabled={busy} onClick={() => run({ op: "sharpen", amount })} />
+          <Apply disabled={busy || area.empty} onClick={() => (area.on ? region({ kind: "sharpen", amount }) : run({ op: "sharpen", amount }))} />
         </>
       );
     case "decimate":
       return (
         <>
+          {area.ui}
           <Slider label={t.optTarget} value={ratio} def={50} onChange={setRatio} min={5} max={95} step={1} unit="%" />
           <span className="text-[12px] text-muted tabular-nums">
-            {stats.faces.toLocaleString()} → {Math.round((stats.faces * ratio) / 100).toLocaleString()}
+            {fmtInt(stats.faces)} → {fmtInt(Math.round(area.on ? stats.faces - area.sel.size * (1 - ratio / 100) : (stats.faces * ratio) / 100))}
           </span>
-          <Apply disabled={busy} onClick={() => run({ op: "decimate", ratio: ratio / 100 })} />
+          <Apply disabled={busy || area.empty} onClick={() => (area.on ? region({ kind: "decimate", ratio: ratio / 100 }) : run({ op: "decimate", ratio: ratio / 100 }))} />
           <Hint>{t.hintDecimate}</Hint>
         </>
       );
     case "subdivide":
       return (
         <>
+          {area.ui}
           <span className="text-[12px] text-muted tabular-nums">
-            {stats.faces.toLocaleString()} → {(stats.faces * 4).toLocaleString()}
+            {fmtInt(stats.faces)} → {fmtInt(area.on ? stats.faces + area.sel.size * 3 : stats.faces * 4)}
           </span>
-          <Apply disabled={busy} onClick={() => run({ op: "subdivide" })} />
+          <Apply disabled={busy || area.empty} onClick={() => (area.on ? region({ kind: "subdivide" }) : run({ op: "subdivide" }))} />
           <Hint>{t.hintSubdivide}</Hint>
         </>
       );
     case "fillHoles":
       return (
         <>
-          <Field label={t.openEdges}>{stats.openEdges.toLocaleString()}</Field>
+          <Field label={t.openEdges}>{fmtInt(stats.openEdges)}</Field>
           <FillHoles {...p} />
         </>
       );

@@ -133,11 +133,16 @@ pub struct Thickened {
 
 /// `min` mm'den ince duvarları o kalınlığa getirir: ince yerlere pürüzsüz bir takviye gövdesi örülüp modele kaynatılır,
 /// kalın yerlerin yüzeyi hiç değişmez. `soft`: kalın yere geçiş uzun olur. Kama gibi incelen uçlar ve karşı yüzeye
-/// değecek yerler zorlanmaz.
-pub fn thicken(m: &mut Mesh, min: f32, soft: bool) -> Result<Thickened, String> {
+/// değecek yerler zorlanmaz. `sel`: yalnız bu yüzlerdeki duvarlar (karşı yüzleriyle birlikte); boşsa hepsi.
+pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thickened, String> {
     if !(min.is_finite() && min > 0.0 && min <= 100.0) {
         return Err("Geçersiz ölçü".into());
     }
+    if sel.iter().any(|&f| f as usize >= m.faces.len()) {
+        return Err("Geçersiz yüz".into());
+    }
+    // onarım yüz numaralarını değiştirir: alan yeriyle tutulur
+    let area = (!sel.is_empty()).then(|| Surface::of(sel.iter().map(|&f| m.tri(f as usize)).collect()));
     if !crate::stats::compute(m).watertight {
         repair::auto_repair(m);
     }
@@ -166,7 +171,7 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool) -> Result<Thickened, String> 
         return Err("Sonuç çok büyük olur; önce modeli sadeleştirin".into());
     }
     let floor = -1.5 * min;
-    let Some((off, rim)) = offsets(&fine, &s, min, if soft { 0.25 } else { 1.0 }, h, floor) else {
+    let Some((off, rim)) = offsets(&fine, &s, min, if soft { 0.25 } else { 1.0 }, h, floor, area.as_ref()) else {
         return Err(format!("{min} mm'den ince yer yok"));
     };
     crate::cancel::check();
@@ -263,7 +268,7 @@ fn lighter(m: Mesh, by: usize) -> Mesh {
 
 /// Yüz köşesi başına yüzeyin ne kadar dışa taşınacağı (mm; eksi: takviye yüzeyin altında kalır). İnce yer yoksa `None`.
 /// Ayrıca kalınlaşan yüzle yerinde kalan yüz arasındaki dışbükey keskin kenarlar
-fn offsets(m: &Mesh, s: &Surface, min: f32, slope: f32, h: f32, floor: f32) -> Option<(Vec<f32>, Surface)> {
+fn offsets(m: &Mesh, s: &Surface, min: f32, slope: f32, h: f32, floor: f32, area: Option<&Surface>) -> Option<(Vec<f32>, Surface)> {
     let n: Vec<[f32; 3]> = (0..m.faces.len()).into_par_iter().map(|f| normal(m.tri(f))).collect();
     // yüz köşesi başına: eksik, dışarıdaki boşluk
     let mut need: Vec<[(f32, f32); 3]> = (0..m.faces.len())
@@ -280,6 +285,17 @@ fn offsets(m: &Mesh, s: &Surface, min: f32, slope: f32, h: f32, floor: f32) -> O
         })
         .collect();
     steady(m, &n, min, &mut need);
+    if let Some(a) = area {
+        // duvarın seçilen yüzü ya da onun tam karşısı
+        let near = |p: [f32; 3]| len(sub(a.closest(p), p)) < min * 0.02;
+        need.par_iter_mut().enumerate().filter(|(_, x)| x.iter().any(|y| y.0 > 0.0)).for_each(|(f, x)| {
+            let p = sample(m.tri(f), 3);
+            let d = s.facing(p, n[f], false);
+            if !near(p) && !(d.is_finite() && near([0, 1, 2].map(|k| p[k] - n[f][k] * d))) {
+                x.iter_mut().for_each(|y| y.0 = 0.0);
+            }
+        });
+    }
     crate::cancel::check();
     let (node, at) = nodes(m, &n);
     let mut off = vec![0.0f32; at.len()];
@@ -357,14 +373,32 @@ mod tests {
     #[test]
     fn plate_grows_only_in_thickness() {
         let mut m = shapes::make(shapes::Shape::Box, [30.0, 20.0, 1.0], 4).unwrap();
-        let r = thicken(&mut m, 2.0, true).unwrap();
+        let r = thicken(&mut m, 2.0, true, &[]).unwrap();
         let (a, b) = (r.before, r.after);
         assert!(r.rebuilt.is_none());
         assert!(a > 0.8 && b < 0.06, "{a} {b}");
         let s = m.aabb().size();
         assert!((s[0] - 30.0).abs() < 0.01 && (s[1] - 20.0).abs() < 0.01 && (s[2] - 2.0).abs() < 0.03, "{s:?}");
         assert!(stats::compute(&m).watertight);
-        assert!(thicken(&mut m, 1.5, true).is_err());
+        assert!(thicken(&mut m, 1.5, true, &[]).is_err());
+    }
+
+    /// Yalnız fırçalanan yarı kalınlaşır; tek yüzü boyamak iki yüzü de alır
+    #[test]
+    fn brushed_half_only() {
+        let mut m = shapes::make(shapes::Shape::Box, [40.0, 20.0, 1.0], 4).unwrap();
+        for _ in 0..4 {
+            crate::ops::smooth::subdivide(&mut m, 100_000).unwrap();
+        }
+        let c = m.aabb().center();
+        let sel: Vec<u32> = (0..m.faces.len() as u32).filter(|&f| m.tri(f as usize).iter().all(|p| p[0] <= c[0] + 0.01 && p[2] > c[2] + 0.49)).collect();
+        thicken(&mut m, 2.0, false, &sel).unwrap();
+        let span = |lo: f32, hi: f32| {
+            let z = m.vertices.iter().filter(|p| p[0] - c[0] > lo && p[0] - c[0] < hi).map(|p| p[2]);
+            z.clone().fold(f32::MIN, f32::max) - z.fold(f32::MAX, f32::min)
+        };
+        assert!((span(-18.0, -4.0) - 2.0).abs() < 0.05 && (span(4.0, 18.0) - 1.0).abs() < 0.01, "{} {}", span(-18.0, -4.0), span(4.0, 18.0));
+        assert!(stats::compute(&m).watertight);
     }
 
     /// İnce kanat kalınlaşır, bağlı olduğu kalın gövde yerinde kalır
@@ -377,7 +411,7 @@ mod tests {
         b.translate([c[0] - d[0] + 20.0, c[1] - d[1], c[2] - d[2]]);
         let mut m = boolean::boolean(&a, &b, boolean::Kind::Union).unwrap();
         let (box0, vol) = (m.aabb().size(), stats::compute(&m).volume);
-        let left = thicken(&mut m, 2.0, false).unwrap().after;
+        let left = thicken(&mut m, 2.0, false, &[]).unwrap().after;
         let s = stats::compute(&m);
         assert!(s.watertight && left < 0.02, "{left} {s:?}");
         let grow = s.volume - vol;

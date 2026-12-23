@@ -188,6 +188,9 @@ pub enum RegionAction {
     /// yüzlerin `ratio` kadarı kalır
     Decimate { ratio: f32 },
     Paint { color: [u8; 4] },
+    Sharpen { amount: f32 },
+    Subdivide,
+    Thicken { min: f32, #[serde(default)] soft: bool },
     /// ayrı model yapar; `close` ise açılan yerler kapanır
     Separate { close: bool },
     /// kırık yeri tamamlar
@@ -341,6 +344,13 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
                 RegionAction::Remesh { edge } => remesh::remesh(m, *edge, &sel)?,
                 RegionAction::Decimate { ratio } => decimate::decimate_region(m, &sel, *ratio)?,
                 RegionAction::Paint { color } => heal::paint(m, &sel, *color)?,
+                RegionAction::Sharpen { amount } => smooth::sharpen_region(m, &sel, *amount)?,
+                RegionAction::Subdivide => smooth::subdivide_region(m, &sel, MAX_FACES)?,
+                RegionAction::Thicken { min, soft } => {
+                    let t = thicken::thicken(m, *min, *soft, &sel)?;
+                    r.thin = Some((t.before, t.after));
+                    r.rebuilt = t.rebuilt;
+                }
                 RegionAction::Mend { way } => {
                     let (x, used) = mend::mend(m, &sel, way)?;
                     *m = x;
@@ -357,7 +367,7 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         EditOp::Reconstruct(o) => scan::reconstruct(m, o)?,
         EditOp::Solidify { detail, offset } => hollow::solidify(m, *detail, *offset)?,
         EditOp::Thicken { min, soft } => {
-            let t = thicken::thicken(m, *min, *soft)?;
+            let t = thicken::thicken(m, *min, *soft, &[])?;
             r.thin = Some((t.before, t.after));
             r.rebuilt = t.rebuilt;
         }

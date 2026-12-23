@@ -1,3 +1,4 @@
+import { fmtInt } from "../lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
 import * as THREE from "three";
@@ -441,7 +442,7 @@ export function Texture({ stats, target, busy, run, view, color, setColor, done 
       {where === "brush" && <Slider label={t.optRadius} value={radius} def={+(diag / 20).toFixed(1) || 1} onChange={setRadius} min={diag / 400} max={diag / 4} step={0.05} nudge={0.1} unit=" mm" />}
       {(where === "area" || where === "brush") && (
         <div className="flex w-full items-center justify-between text-[12px]">
-          {fmt(t.selCount, { n: sel.size.toLocaleString() })}
+          {fmt(t.selCount, { n: fmtInt(sel.size) })}
           <SmallBtn disabled={!sel.size} onClick={() => setSel(new Set())}>
             {t.measClear}
           </SmallBtn>

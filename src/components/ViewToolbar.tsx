@@ -1,3 +1,4 @@
+import { fmtInt } from "../lib/format";
 import { Axis3d, Box, Triangle, Maximize, Sparkles, Camera, Layers2, CircleDashed, Printer } from "lucide-react";
 import type { ViewName } from "../lib/scene";
 import type { SceneOptions } from "../lib/scene";
@@ -73,7 +74,7 @@ export function ViewToolbar({
       <IconButton icon={Axis3d} label={t.axes} active={options.axes} onClick={() => setOptions({ axes: !options.axes })} />
       <Divider />
       <IconButton icon={Printer} label={`${t.showBed} (${bed.size.join(" × ")} mm)`} active={bed.on} onClick={bed.toggle} />
-      <IconButton icon={CircleDashed} label={openEdges ? `${t.showOpen} (${openEdges.toLocaleString()})` : t.noOpen} active={!!options.openEdges && openEdges > 0} disabled={!openEdges} onClick={() => setOptions({ openEdges: !options.openEdges })} />
+      <IconButton icon={CircleDashed} label={openEdges ? `${t.showOpen} (${fmtInt(openEdges)})` : t.noOpen} active={!!options.openEdges && openEdges > 0} disabled={!openEdges} onClick={() => setOptions({ openEdges: !options.openEdges })} />
       <IconButton icon={Layers2} label={t.layers3d} active={layers} disabled={!onLayers} onClick={onLayers} />
       <Divider />
       <IconButton icon={Camera} label="PNG" onClick={onSnapshot} />

@@ -119,7 +119,7 @@ pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
                 }
                 let mut done = None;
                 if let Some(k) = conn {
-                    let (points, faces) = joints(&b, axis, at, k, o.count, &planes);
+                    let (points, faces, all) = joints(&b, axis, at, k, o.count, &planes);
                     if !points.is_empty() {
                         let count = points.len();
                         let k = Connectors { points, flip: false, ..k.clone() };
@@ -129,7 +129,7 @@ pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
                             done = Some(x);
                         }
                     }
-                    r.bare += done.is_none() as usize;
+                    r.bare += if done.is_none() { all } else { 0 };
                 }
                 let (lo, hi, pins) = match done {
                     Some(x) => x,
@@ -211,20 +211,22 @@ fn places(m: &Mesh, axis: usize, n: usize, [min, max]: [f32; 2], room: f32, conn
     out
 }
 
-/// Kesitteki bağlantı yerleri ve hiç bağlantı alamayan bölme sayısı. Sonraki eksenlerin kesitine denk gelen yer
+/// Kesitteki bağlantı yerleri, hiç bağlantı alamayan bölme ve malzeme olan bölme sayısı. Sonraki eksenlerin kesitine denk gelen yer
 /// kullanılmaz, yoksa pin ikiye bölünür.
-fn joints(b: &Mesh, axis: usize, at: f32, k: &Connectors, count: usize, planes: &[Vec<f32>; 3]) -> (Vec<[f32; 3]>, usize) {
-    let Ok(p) = connect::plan(b, AXES[axis], at, k, Some(50)) else { return (Vec::new(), 0) };
+fn joints(b: &Mesh, axis: usize, at: f32, k: &Connectors, count: usize, planes: &[Vec<f32>; 3]) -> (Vec<[f32; 3]>, usize, usize) {
+    let Ok(p) = connect::plan(b, AXES[axis], at, k, Some(50)) else { return (Vec::new(), 0, 1) };
     let long = if k.shape == connect::Shape::Tongue { 3.0 } else { 1.5 };
     let clear = k.size * long / 2.0 + k.gap + 1.5;
+    let cell = |q: [f32; 3]| [0, 1, 2].map(|a| if a > axis { planes[a].iter().filter(|c| q[a] > **c).count() } else { 0 });
     let mut cells: std::collections::BTreeMap<[usize; 3], Vec<[f32; 3]>> = Default::default();
     for (q, _) in p.points.iter().zip(&p.ok).filter(|x| *x.1) {
         if (axis + 1..3).all(|a| planes[a].iter().all(|c| (q[a] - c).abs() > clear)) {
-            cells.entry([0, 1, 2].map(|a| if a > axis { planes[a].iter().filter(|c| q[a] > **c).count() } else { 0 })).or_default().push(*q);
+            cells.entry(cell(*q)).or_default().push(*q);
         }
     }
-    let all: usize = (axis + 1..3).map(|a| planes[a].len() + 1).product();
-    let bare = all.saturating_sub(cells.len());
+    // boş bölmeye bağlantı gerekmez
+    let solid: std::collections::BTreeSet<[usize; 3]> = p.section.chunks_exact(3).map(|t| cell([0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0))).collect();
+    let bare = solid.iter().filter(|c| !cells.contains_key(*c)).count();
     let far = |a: [f32; 3], b: [f32; 3]| crate::mesh::len(crate::mesh::sub(a, b));
     let mut out = Vec::new();
     for mut list in cells.into_values() {
@@ -242,7 +244,7 @@ fn joints(b: &Mesh, axis: usize, at: f32, k: &Connectors, count: usize, planes: 
         }
         out.extend(took);
     }
-    (out, bare)
+    (out, bare, solid.len())
 }
 
 /// Ayrı pinleri tablada sıralar
@@ -355,5 +357,51 @@ mod tests {
         assert!(split(&m, &Plate { size: [256.0; 3], connectors: None, count: 0, planes: None }).is_err());
         assert!(split(&m, &Plate { size: [10.0; 3], connectors: None, count: 0, planes: None }).is_err());
         assert!(split(&m, &Plate { size: [f32::NAN; 3], connectors: None, count: 0, planes: None }).is_err());
+    }
+
+    /// Gerçek modeller: `PLATE_FILES="a.stl;b.3mf" cargo test --profile fast-release -p mesh-core --lib plate_files -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn plate_files() {
+        for f in std::env::var("PLATE_FILES").unwrap().split(';') {
+            // çok nesneli dosyada en büyüğü
+            let parts = crate::io::load_parts(std::path::Path::new(f)).unwrap();
+            let mut m = parts.into_iter().map(|p| p.1).max_by_key(|m| m.faces.len()).unwrap();
+            repair::auto_repair(&mut m);
+            let k = 420.0 / m.aabb().size().into_iter().fold(0.0, f32::max);
+            crate::ops::transform::scale(&mut m, [k; 3]).unwrap();
+            let s0 = stats::compute(&m);
+            println!("{f}: {:?} mm, {} üçgen, kapalı {}, {} parça", m.aabb().size().map(|x| x as i32), m.faces.len(), s0.watertight, s0.shells);
+            for kind in [None, Some(Kind::Pin), Some(Kind::Dowel), Some(Kind::Snap)] {
+                let t = std::time::Instant::now();
+                let (parts, r) = match split(&m, &Plate { size: [250.0, 250.0, 256.0], connectors: kind.map(conn), count: 2, planes: None }) {
+                    Ok(x) => x,
+                    Err(e) => { println!("  {kind:?}: HATA {e}"); continue }
+                };
+                let secs = t.elapsed().as_secs_f32();
+                let st: Vec<_> = parts.iter().map(stats::compute).collect();
+                let open = st.iter().filter(|s| !s.watertight).count();
+                let big = parts.iter().filter(|p| { let b = p.aabb().size(); b[0] > 250.01 || b[1] > 250.01 || b[2] > 256.01 }).count();
+                let v: f64 = st.iter().map(|s| s.volume).sum();
+                let small = st.iter().filter(|s| s.volume < 1e-4 * s0.volume).count();
+                // parçalar yerinde duruyor: üst üste binen hacim olmamalı
+                let mut clash = 0.0;
+                for i in 0..r.parts.min(8) {
+                    for j in 0..i {
+                        let (a, b) = (parts[i].aabb(), parts[j].aabb());
+                        if (0..3).all(|k| a.min[k] < b.max[k] && b.min[k] < a.max[k]) {
+                            if let Ok(x) = boolean::boolean(&parts[i], &parts[j], boolean::Kind::Intersect) {
+                                let s = stats::compute(&x);
+                                clash += s.volume;
+                                if s.volume > 0.1 {
+                                    println!("    {i}-{j}: {:?} ortalama kalınlık {:.4} mm", x.aabb().size(), 2.0 * s.volume / s.area);
+                                }
+                            }
+                        }
+                    }
+                }
+                println!("  {kind:?}: {r:?} {secs:.1}s açık {open} sığmayan {big} kırıntı {small} hacim {:.4} çakışma {clash:.2} mm³", v / s0.volume);
+            }
+        }
     }
 }

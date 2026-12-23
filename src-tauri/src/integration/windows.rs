@@ -342,6 +342,13 @@ pub fn status() -> IntegrationStatus {
     }
 }
 
+/// Yalnız değiştiyse yazar; panel dili her gösterimde okur
+pub fn set_lang(lang: &str) {
+    if karva_shell::read_pref("Lang").as_deref() != Some(lang) {
+        let _ = reg_set(PREF_KEY, Some("Lang"), lang);
+    }
+}
+
 pub fn set(s: &IntegrationSettings) -> Result<IntegrationStatus, String> {
     reg_set(PREF_KEY, Some("Lang"), &s.lang)?;
     let exts = clean_exts(&s.exts);

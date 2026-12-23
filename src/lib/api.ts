@@ -1,7 +1,14 @@
 import type { Bvh, Prepared } from "./prep";
 import type { Grip } from "./clay";
 import { prepare } from "./prepare";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as call, type InvokeArgs } from "@tauri-apps/api/core";
+import { errorText } from "./errors";
+
+/** Komut çağrısı; hata metni arayüz dilinde döner */
+export const invoke = <R>(cmd: string, args?: InvokeArgs): Promise<R> =>
+  call<R>(cmd, args).catch((e) => {
+    throw typeof e === "string" ? errorText(e) : e;
+  });
 
 export type Format = "stl" | "obj" | "ply" | "off" | "3mf" | "step" | "xyz" | "pcd";
 
@@ -80,6 +87,8 @@ export const WRITE_FORMATS: { id: Format; label: string; color: boolean; ascii: 
 ];
 
 export const launchInfo = () => invoke<LaunchInfo>("launch_info");
+/** Gezgin'deki önizleme paneli de aynı dili kullansın */
+export const setLanguage = (lang: string) => invoke<void>("set_language", { lang });
 export const openLog = () => invoke<void>("open_log");
 export const logUi = (text: string) => invoke<void>("log_ui", { text });
 export const openRelease = (tag: string) => invoke<void>("open_release", { tag });
@@ -353,6 +362,9 @@ export type RegionAction =
   | { kind: "extrude"; distance: number; straight: boolean }
   | { kind: "remesh"; edge: number }
   | { kind: "decimate"; ratio: number }
+  | { kind: "sharpen"; amount: number }
+  | { kind: "subdivide" }
+  | { kind: "thicken"; min: number; soft: boolean }
   | { kind: "paint"; color: Rgba }
   | { kind: "separate"; close: boolean }
   | { kind: "mend"; way: MendWay };

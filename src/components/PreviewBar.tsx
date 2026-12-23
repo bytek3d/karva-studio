@@ -1,3 +1,4 @@
+import { fmtInt } from "../lib/format";
 import { Check, CircleDashed, Eye, X } from "lucide-react";
 import type { EditOp } from "../lib/api";
 import { useT } from "../lib/i18n";
@@ -24,7 +25,7 @@ export function PreviewBar({ shown, beside, compare, cancel, apply, closeRim }: 
         <div className="font-semibold text-accent">{shown.before ? t.pvBefore : t.pvTitle}</div>
         <div className="truncate text-[11.5px] text-muted tabular-nums" title={shown.report}>
           {shown.report || t.pvUnchanged}
-          {!shown.report && a !== b && ` · ${a.toLocaleString()} → ${b.toLocaleString()} ${t.triangles.toLowerCase()}`}
+          {!shown.report && a !== b && ` · ${fmtInt(a)} → ${fmtInt(b)} ${t.triangles.toLowerCase()}`}
         </div>
       </div>
       {shown.close && (

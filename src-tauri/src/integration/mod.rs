@@ -8,7 +8,7 @@ pub mod hover;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::{cleanup, set, startup, status};
+pub use self::windows::{cleanup, set, set_lang, startup, status};
 
 #[cfg(target_os = "linux")]
 mod linux;

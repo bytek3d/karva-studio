@@ -1,3 +1,4 @@
+import { fmtShort } from "../lib/format";
 import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { Check as Tick, Eye, Minus, Plus, RotateCcw } from "lucide-react";
 import { useT } from "../lib/i18n";
@@ -101,7 +102,7 @@ export function Slider({ label, value, onChange, min, max, step, unit = "", nudg
         </span>
         <span className="flex items-center gap-1 text-fg tabular-nums">
           <span className="mr-1">
-            {+value.toFixed(step < 1 ? 2 : 0)}
+            {fmtShort(value, step < 1 ? 2 : 0)}
             {unit}
           </span>
           {nudge && button(-nudge, Minus)}

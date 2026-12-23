@@ -87,3 +87,9 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Yazıcı tablası: `SceneOptions.bed` (yalnız düğme `showBed` açıkken ya da Tablaya böl panelinde), ölçü `plateOf(savedPlate())`, değişince `PLATE_EVENT`. Sığmayan model `uBig` ile kızarır (`markBig`).
 - Kesim yerleri: `plan_plate` → `scene.setCuts`; modelden taşan kenardan sürüklenir, sonuç `splitPlate.planes`. Sınır çekirdekteki `plate::layout` ile aynı: iki kesim arası en çok `room`.
 - Ölç (T): iki noktadan sonra gerçek uzunluk yazılınca `scale` işlemi gider.
+## Fırça seçeneği ve dil (2026-12-23)
+- `components/AreaBrush.tsx` `useArea`: "Tüm model / Fırçayla" seçeneği; boyanan yüzler `region` işlemiyle gider (`sharpen decimate subdivide remesh thicken`). Yumuşat'ın fırçası ayrı: `Sculpt only="smooth"`, anında uygulanır. Bölgesel çalışabilen yeni araca bunu ekle; yeni `RegionAction` için `layers.rs` `name`e araç kimliğini de yaz.
+- Dil: seçilmediyse sistem dili (Türkçe değilse İngilizce), seçim `localStorage` `langChosen`. `set_language` Gezgin paneline de yazar (`Lang`; yoksa Windows dili).
+- Arka uç hataları Türkçe yazılır, `lib/errors.ts` İngilizceye çevirir (`api.ts` `invoke` sarmalı; `@tauri-apps/api/core`dan doğrudan `invoke` çağırma). Eksik çeviriyi `errors_are_translated` testi yakalar.
+- Sayı: `format.ts` `fmtNum/fmtInt/fmtShort`; `toLocaleString()` kullanma, sistem bölgesine uyar.
+- README İngilizcedir, Türkçesi `README.tr.md`; ikisi birlikte güncellenir. Görüntüler `docs/images/{en,tr}-*.png`, uygulama 1360×860'ta `--lang=en-US|tr-TR` ile açılıp alınır.

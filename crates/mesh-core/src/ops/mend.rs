@@ -33,6 +33,7 @@ pub enum Used {
 }
 
 const NO_MIRROR: &str = "Parça simetrik görünmüyor. Çizerek ya da çevreden tamamlamayı deneyin.";
+const NOT_ENOUGH: &str = "Çevredeki yüzey burayı tamamlamaya yetmiyor. Biçimi çizerek tamamlayın.";
 const NOTHING: &str = "Kırık yerde tamamlanacak boşluk bulunamadı. Kırık yüzeyin tamamını boyayın ya da çizerek tamamlayın.";
 
 /// `faces`: kırık yüzeydeki yüzler
@@ -160,13 +161,19 @@ fn spread(m: &Mesh, faces: &[u32]) -> Vec<u32> {
 }
 
 fn around(m: &Mesh, faces: &[u32]) -> Result<(Mesh, Used), String> {
+    // kırık iki ayrı parçadaysa (kol tümüyle kopuk) yüzeyi sürdürmek aradaki boşluğu doldurmaz, uçları kapatır
+    let shell = stats::shell_labels(m);
+    let part = |f: u32| shell[m.faces[f as usize][0] as usize];
+    if faces.iter().any(|&f| part(f) != part(faces[0])) {
+        return Err(NOT_ENOUGH.into());
+    }
     let mut x = m.clone();
     let (hurt, was) = (Hurt::new(m, faces), m.aabb());
     heal::heal(&mut x, faces)?;
     // geniş ağızlı kırıkta eğim dışarı sürüp taşabilir: böyle sonuç gösterilmez
     let (now, room) = (x.aabb(), 0.15 * hurt.size());
     if (0..3).any(|k| now.min[k] < was.min[k] - room || now.max[k] > was.max[k] + room) {
-        return Err("Çevredeki yüzey burayı tamamlamaya yetmiyor. Biçimi çizerek tamamlayın.".into());
+        return Err(NOT_ENOUGH.into());
     }
     Ok((x, Used::Around))
 }
@@ -668,6 +675,13 @@ mod tests {
     }
 
     #[test]
+    fn severed_part_asks_for_a_drawing() {
+        let w = body(shapes::Shape::Cylinder, [6.0, 6.0, 60.0], [0.0; 3]);
+        let m = boolean::boolean(&w, &body(shapes::Shape::Sphere, [16.0; 3], [0.0; 3]), Subtract).unwrap();
+        assert_eq!(mend(&m, &wound(&w, &m), &Way::Around).unwrap_err(), NOT_ENOUGH);
+    }
+
+    #[test]
     fn asymmetric_part_refuses_mirror() {
         let mut w = body(shapes::Shape::Box, [40.0, 25.0, 15.0], [0.0; 3]);
         w = boolean::boolean(&w, &body(shapes::Shape::Box, [6.0, 9.0, 30.0], [11.0, 5.0, 8.0]), boolean::Kind::Union).unwrap();
@@ -675,5 +689,60 @@ mod tests {
         let m = boolean::boolean(&w, &body(shapes::Shape::Sphere, [9.0; 3], [-20.0, -12.5, -7.5]), Subtract).unwrap();
         assert!(mend(&m, &wound(&w, &m), &Way::Mirror).is_err());
         assert!(mend(&m, &[], &Way::Auto).is_err());
+    }
+
+    /// Gerçek modeli birkaç yerinden kırıp onarır, özgünüyle karşılaştırır:
+    /// `MEND_FILES="a.stl;b.3mf" cargo test --profile fast-release -p mesh-core --lib mend_files -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn mend_files() {
+        for f in std::env::var("MEND_FILES").unwrap().split(';') {
+            let parts = crate::io::load_parts(std::path::Path::new(f)).unwrap();
+            let mut w = parts.into_iter().map(|p| p.1).max_by_key(|m| m.faces.len()).unwrap();
+            repair::auto_repair(&mut w);
+            let (b, on, v0) = (w.aabb(), Surface::new(&w), stats::compute(&w).volume);
+            let d = len(b.size());
+            println!("{f}: {:?} mm, {} üçgen", b.size(), w.faces.len());
+            // kutunun altı yanından yüzeye en yakın yer
+            for (i, dir) in [[1.0, 0.2, 0.3], [-1.0, 0.1, 0.2], [0.1, 0.2, 1.0], [0.3, -1.0, 0.5f32]].into_iter().enumerate() {
+                if std::env::var("MEND_CASE").is_ok_and(|c| !c.contains(&i.to_string())) {
+                    continue;
+                }
+                let far = [0, 1, 2].map(|k| b.center()[k] + dir[k] * d);
+                let at = on.closest(far);
+                let tool = body(shapes::Shape::Sphere, [0.12 * d; 3], at);
+                let Ok(m) = boolean::boolean(&w, &tool, Subtract) else { println!("  {i}: kırılamadı"); continue };
+                let v1 = stats::compute(&m).volume;
+                // yalnız küreyle açılan yüzey: gerçek modelde yuvarlama farkı taşıyan yüzler her yerde olabilir
+                let hurt: Vec<u32> = wound(&w, &m).into_iter().filter(|&f| m.tri(f as usize).iter().all(|p| (len(sub(*p, at)) - 0.06 * d).abs() < 0.002 * d)).collect();
+                let mut rim = m.clone();
+                let cut: std::collections::HashSet<u32> = hurt.iter().copied().collect();
+                rim.faces = (0..m.faces.len() as u32).filter(|f| !cut.contains(f)).map(|f| m.faces[f as usize]).collect();
+                println!("  {i}: yer {at:?} kopan {:.0} mm³, ağız {:?}", v0 - v1, crate::ops::boundary_loops(&rim.faces).iter().map(|l| l.len()).collect::<Vec<_>>());
+                let dump = std::env::var("MEND_OUT");
+                if let Ok(d) = &dump {
+                    crate::io::save(&m, std::path::Path::new(&format!("{d}/{i}_kirik.stl")), crate::io::Format::Stl, &Default::default()).unwrap();
+                }
+                for way in [Way::Auto, Way::Mirror, Way::Around] {
+                    let t = std::time::Instant::now();
+                    let r = mend(&m, &hurt, &way);
+                    let secs = t.elapsed().as_secs_f32();
+                    match r {
+                        Err(e) => println!("  {i} {way:?}: {secs:.1}s RET {e}"),
+                        Ok((x, used)) => {
+                            let s = stats::compute(&x);
+                            if let Ok(d) = &dump {
+                                crate::io::save(&x, std::path::Path::new(&format!("{d}/{i}_{used:?}.stl")), crate::io::Format::Stl, &Default::default()).unwrap();
+                            }
+                            let on_x = Surface::new(&x);
+                            // kopan yüzeyin onarılana uzaklığı ve onarılanın özgüne uzaklığı
+                            let lost: Vec<f32> = w.vertices.iter().filter(|p| len(sub(**p, at)) < 0.06 * d).map(|p| len(sub(on_x.closest(*p), *p))).collect();
+                            let out = x.vertices.iter().map(|p| len(sub(on.closest(*p), *p))).fold(0.0, f32::max);
+                            println!("  {i} {way:?} -> {used:?}: {secs:.1}s kapalı {} parça {} kopan hacmin %{:.0}'i geri, sapma ort {:.3} en çok {:.3} dışarı {out:.3} mm", s.watertight, s.shells, 100.0 * (s.volume - v1) / (v0 - v1), lost.iter().sum::<f32>() / lost.len().max(1) as f32, lost.iter().fold(0.0f32, |a, x| a.max(*x)));
+                        }
+                    }
+                }
+            }
+        }
     }
 }

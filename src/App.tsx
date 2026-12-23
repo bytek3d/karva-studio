@@ -1,10 +1,10 @@
+import { setLocale, fmtNum, fmtInt } from "./lib/format";
 import { PLATE_EVENT, plateOf, savedPlate } from "./components/PlatePanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, Save, Eye, PenTool, Sun, Moon, Info, X, Upload, Languages, Settings, Download, Sparkles, Copy } from "lucide-react";
 import { Viewport, type ViewportHandle } from "./components/Viewport";
 import { ViewCube } from "./components/ViewCube";
@@ -27,8 +27,9 @@ import { Assistant } from "./components/Assistant";
 import { useLatest } from "./components/controls";
 import type { Host } from "./lib/assistant";
 import { Button, Divider, IconButton, Logo, Spinner } from "./components/ui";
-import { dictionaries, fmt, I18nContext, initialLang, type Lang } from "./lib/i18n";
+import { dictionaries, fmt, I18nContext, initialLang, saveLang, type Lang } from "./lib/i18n";
 import * as api from "./lib/api";
+import { setErrorLang } from "./lib/errors";
 import { pending } from "./lib/pending";
 import { autoCheck, checkOnStart } from "./lib/update";
 import type { Hit, SceneOptions, ViewName } from "./lib/scene";
@@ -48,6 +49,9 @@ const showsFirst = (op: api.EditOp) => !DIRECT.includes(op.op) && !(op.op === "a
 export default function App() {
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = dictionaries[lang];
+  // alt bileşenler çizilmeden: sayılar ve arka uç hataları aynı dilde
+  setLocale(lang);
+  setErrorLang(lang);
   const [dark, setDark] = useState(() => localStorage.getItem("theme") !== "light");
   const [mode, setMode] = useState<Mode>("viewer");
   const [file, setFile] = useState<api.OpenResult | null>(null);
@@ -92,8 +96,8 @@ export default function App() {
   }, [dark]);
 
   useEffect(() => {
-    localStorage.setItem("lang", lang);
     document.documentElement.lang = lang;
+    api.setLanguage(lang).catch(() => {});
   }, [lang]);
 
   // kaydedilmemiş değişiklik sorusu. window.confirm kullanma: dialog eklentisi onu Promise döndüren sürümle
@@ -333,7 +337,7 @@ export default function App() {
     const path = await saveDialog({ defaultPath: `${api.stripExt(file.path)}.png`, filters: [{ name: "PNG", extensions: ["png"] }] });
     if (!path) return;
     try {
-      await invoke("save_png", { path, dataUrl: v.snapshot() });
+      await api.invoke("save_png", { path, dataUrl: v.snapshot() });
       notify(`${t.saved}: ${api.baseName(path)}`);
     } catch (e) {
       notify(String(e), true);
@@ -387,8 +391,8 @@ export default function App() {
 
   const reportText = useCallback(
     (op: api.EditOp, rep: api.EditResult["report"], faces: number): string => {
-      if (rep.thin) return fmt(t.repThin, { a: (100 * rep.thin[0]).toFixed(1), b: (100 * rep.thin[1]).toFixed(1) }) + (rep.rebuilt ? `. ${fmt(t.repRebuilt, { d: rep.rebuilt.toFixed(2) })}` : "");
-      if (rep.rebuilt) return fmt(t.repRebuilt, { d: rep.rebuilt.toFixed(2) });
+      if (rep.thin) return fmt(t.repThin, { a: fmtNum(100 * rep.thin[0], 1), b: fmtNum(100 * rep.thin[1], 1) }) + (rep.rebuilt ? `. ${fmt(t.repRebuilt, { d: fmtNum(rep.rebuilt, 2) })}` : "");
+      if (rep.rebuilt) return fmt(t.repRebuilt, { d: fmtNum(rep.rebuilt, 2) });
       if (rep.repair) {
         const x = rep.repair;
         // yalnız yapılanlar yazılır; açık kalan kenar başta, dar kutuda kesilmesin
@@ -417,10 +421,10 @@ export default function App() {
       }
       if (rep.mended) return { mirror: t.mendByMirror, planes: t.mendByPlanes, around: t.mendByAround, draw: t.mendByDraw }[rep.mended];
       if (op.op === "region" && op.action.kind === "heal") return fmt(t.repHeal, { n });
-      if (op.op === "reconstruct") return fmt(t.scanDone, { n: faces.toLocaleString() });
+      if (op.op === "reconstruct") return fmt(t.scanDone, { n: fmtInt(faces) });
       if (op.op === "closeHole") return fmt(t.repHoles, { n: 1 });
       if (!rep.faces) return "";
-      return fmt(t.repFaces, { a: rep.faces[0].toLocaleString(), b: rep.faces[1].toLocaleString() }) + (rep.detail ? `. ${fmt(t.repDetail, { d: rep.detail.toFixed(2) })}` : "");
+      return fmt(t.repFaces, { a: fmtInt(rep.faces[0]), b: fmtInt(rep.faces[1]) }) + (rep.detail ? `. ${fmt(t.repDetail, { d: fmtNum(rep.detail, 2) })}` : "");
     },
     [t]
   );
@@ -852,7 +856,7 @@ export default function App() {
           <Divider />
           <IconButton icon={Sparkles} label={t.asTitle} active={assistant} onClick={() => setAssistant((o) => !o)} />
           <IconButton icon={Info} label={t.info} active={showInfo} disabled={!file} onClick={() => setShowInfo((s) => !s)} />
-          <IconButton icon={Languages} label={`${t.language}: ${lang === "tr" ? "English" : "Türkçe"}`} onClick={() => setLang(lang === "tr" ? "en" : "tr")} />
+          <IconButton icon={Languages} label={`${t.language}: ${lang === "tr" ? "English" : "Türkçe"}`} onClick={() => setLang(saveLang(lang === "tr" ? "en" : "tr"))} />
           <IconButton icon={Settings} label={t.settings} onClick={() => setSettingsOpen(true)} />
           <IconButton icon={dark ? Sun : Moon} label={dark ? t.themeLight : t.themeDark} onClick={() => setDark(!dark)} />
           {file && <IconButton icon={X} label={t.close} onClick={closeModel} />}

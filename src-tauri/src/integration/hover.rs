@@ -100,7 +100,7 @@ impl State {
             popup,
             uia,
             exe: std::env::current_exe().unwrap_or_default(),
-            tr: pref("Lang").as_deref() != Some("en"),
+            tr: turkish(),
             last: POINT { x: -1, y: -1 },
             still: Instant::now(),
             checked: false,
@@ -139,6 +139,16 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn pref(name: &str) -> Option<String> {
     karva_shell::read_pref(name)
+}
+
+/// Uygulamadaki dil; uygulama hiç açılmadıysa sistemin dili
+fn turkish() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    // alt 10 bit ana dil: 0x1f Türkçe
+    pref("Lang").map_or_else(|| unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x1f, |l| l != "en")
 }
 
 fn selected_exts() -> Vec<String> {
@@ -628,6 +638,10 @@ fn request(st: &mut State, p: PathBuf) {
     }
     st.scale = monitor_scale(pt);
     let isz = (IMG as f32 * st.scale).round() as i32;
+    let was = std::mem::replace(&mut st.tr, turkish());
+    if was != st.tr {
+        st.cache.clear(); // bilgi satırları eski dilde
+    }
     if let Some(i) = st.cache.iter().position(|c| c.path == p) {
         if st.cache[i].mtime == mtime && st.cache[i].size == isz {
             let c = st.cache.remove(i).unwrap();
@@ -913,7 +927,7 @@ fn tray(st: &State, msg: NOTIFY_ICON_MESSAGE) {
 }
 
 fn tray_menu(h: HWND) {
-    let Some((tr, paused, exe)) = with(|s| (s.tr, s.paused, s.exe.clone())) else { return };
+    let Some((tr, paused, exe)) = with(|s| { s.tr = turkish(); (s.tr, s.paused, s.exe.clone()) }) else { return };
     unsafe {
         let Ok(mn) = CreatePopupMenu() else { return };
         let item = |id: usize, t: &str, flags: MENU_ITEM_FLAGS| {

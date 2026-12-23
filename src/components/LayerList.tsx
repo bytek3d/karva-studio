@@ -15,6 +15,7 @@ const TOOL: Record<string, string> = {
   healAll: "defects",
   addShape: "shape",
   region: "select",
+  brushSmooth: "smooth",
 };
 
 export const editable = (l: LayerInfo) => l.steps === 1 && (canEdit(l.id) || (["text", "svgPart", "partAdd", "partCut", "addShape"].includes(l.op) && canEditPart(l.id)));

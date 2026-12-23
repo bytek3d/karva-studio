@@ -8,6 +8,8 @@ import { resumedOp } from "../lib/memo";
 import type { Hit } from "../lib/scene";
 import { toRanges } from "../lib/topology";
 import { Apply, Check, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, Slider, SmallBtn, useBrushKeys, useLatest, type Rim, RimChoice } from "./controls";
+import { useArea } from "./AreaBrush";
+import { fmtInt } from "../lib/format";
 import type { ToolProps } from "./OptionsPanel";
 
 const diagOf = (s: MeshStats) => Math.hypot(...dimsOf(s)) || 1;
@@ -55,7 +57,7 @@ export function Repair({ stats, busy, run }: ToolProps) {
           ? issues.map(([k, n]) => (
               <div key={k} className="flex justify-between">
                 <span className="text-muted">{k}</span>
-                <span className="text-bad tabular-nums">{n.toLocaleString()}</span>
+                <span className="text-bad tabular-nums">{fmtInt(n)}</span>
               </div>
             ))
           : t.repClean}
@@ -432,7 +434,7 @@ export function SelectFaces({ stats, busy, run, view, color, names }: ToolProps)
       />
       {mode === "brush" && <Slider label={t.optRadius} value={radius} def={nice(diag / 25)} onChange={setRadius} min={min} max={max} step={0.05} />}
       {mode === "area" && <EdgeAngle value={edge} onChange={setEdge} />}
-      <div className="w-full text-[12.5px] font-medium">{fmt(t.selCount, { n: sel.size.toLocaleString() })}</div>
+      <div className="w-full text-[12.5px] font-medium">{fmt(t.selCount, { n: fmtInt(sel.size) })}</div>
       <div className="flex flex-wrap gap-1">
         <SmallBtn disabled={off} onClick={() => setSel(topo.grow(sel))}>
           {t.selGrow}
@@ -467,17 +469,20 @@ export function SelectFaces({ stats, busy, run, view, color, names }: ToolProps)
   );
 }
 
-export function Remesh({ stats, busy, run }: ToolProps) {
+export function Remesh({ stats, busy, run, view, stale }: ToolProps) {
   const t = useT();
   const [edge, setEdge] = useState(() => resumedOp("remesh")?.edge ?? nice(Math.max(meanEdge(stats), diagOf(stats) / 300)));
+  const [redo] = useState(() => !!resumedOp("remesh"));
+  const area = useArea({ stats, view, stale, fixed: redo });
   const count = Math.round(stats.area / (0.433 * edge * edge));
   return (
     <>
+      {area.ui}
       <Field label={t.optEdgeLen}>
         <Num label={t.optEdgeLen} value={edge} def={nice(Math.max(meanEdge(stats), diagOf(stats) / 300))} step={0.1} onChange={(v) => setEdge(Math.max(0.01, v))} />
       </Field>
-      <span className="text-[12px] text-muted tabular-nums">{fmt(t.remeshCount, { n: count.toLocaleString() })}</span>
-      <Apply disabled={busy} onClick={() => run({ op: "remesh", edge })} />
+      {!area.on && <span className="text-[12px] text-muted tabular-nums">{fmt(t.remeshCount, { n: fmtInt(count) })}</span>}
+      <Apply disabled={busy || area.empty} onClick={() => run(area.on ? { op: "region", ranges: toRanges(area.sel), action: { kind: "remesh", edge } } : { op: "remesh", edge })} />
       <Hint>{t.hintRemesh}</Hint>
     </>
   );
@@ -498,7 +503,7 @@ export function Reconstruct({ stats, busy, run }: ToolProps) {
   if (!isCloud(stats)) return <Hint>{t.scanNotCloud}</Hint>;
   return (
     <>
-      <span className="text-[12px] text-muted tabular-nums">{fmt(t.scanPoints, { n: stats.vertices.toLocaleString() })}</span>
+      <span className="text-[12px] text-muted tabular-nums">{fmt(t.scanPoints, { n: fmtInt(stats.vertices) })}</span>
       <Seg
         value={kind}
         options={[

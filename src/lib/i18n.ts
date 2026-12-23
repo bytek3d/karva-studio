@@ -169,6 +169,10 @@ const tr = {
   holeNone: "Açık delik yok",
   hintSelectTool: "Sol tuşla seçin, sağ tuşla döndürün. Ctrl basılıyken seçimden çıkarır. [ ve ] fırça boyu, Del siler.",
   selBrush: "Fırça",
+  areaAll: "Tüm model",
+  areaBrush: "Fırçayla",
+  hintAreaBrush: "İşlenecek yerleri sol tuşla boyayın. Ctrl basılıyken siler, sağ tuş döndürür. [ ve ] fırça boyu.",
+  hintSmoothBrush: "Pürüzlü yerlerin üstünde gezdirin; aynı yerden yeniden geçtikçe daha çok yumuşar. Sağ tuş döndürür. [ ve ] fırça boyu.",
   selArea: "Alan",
   selPart: "Parça",
   selAdd: "Seçime ekle",
@@ -912,6 +916,10 @@ const en: Dict = {
   holeNone: "No open holes",
   hintSelectTool: "Left button selects, right button orbits. Hold Ctrl to deselect. [ and ] brush size, Del deletes.",
   selBrush: "Brush",
+  areaAll: "Whole model",
+  areaBrush: "Brush",
+  hintAreaBrush: "Paint the places to change with the left button. Hold Ctrl to erase; the right button orbits. [ and ] brush size.",
+  hintSmoothBrush: "Move over rough spots; each further pass smooths more. The right button orbits. [ and ] brush size.",
   selArea: "Area",
   selPart: "Part",
   selAdd: "Add to selection",
@@ -1501,8 +1509,18 @@ export function fmt(s: string, v: Record<string, string | number>): string {
   return s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
 }
 
+/** Kullanıcının seçtiği dil; seçmediyse sistem dili (Türkçe değilse İngilizce). Sistem dili kaydedilmez, değişirse izlenir */
 export function initialLang(): Lang {
-  const saved = localStorage.getItem("lang");
+  const saved = localStorage.getItem("langChosen");
   if (saved === "tr" || saved === "en") return saved;
-  return navigator.language.toLowerCase().startsWith("tr") ? "tr" : "en";
+  // 0.2.2 ve öncesi dili her açılışta yazıyordu: sistemden farklıysa kullanıcı seçmiştir
+  const old = localStorage.getItem("lang");
+  localStorage.removeItem("lang");
+  const system: Lang = (navigator.languages?.[0] ?? navigator.language ?? "").toLowerCase().startsWith("tr") ? "tr" : "en";
+  return (old === "tr" || old === "en") && old !== system ? saveLang(old) : system;
+}
+
+export function saveLang(lang: Lang): Lang {
+  localStorage.setItem("langChosen", lang);
+  return lang;
 }

@@ -2,164 +2,221 @@
 
 # Karva Studio
 
-*Karva*, İngilizcede oymak anlamındaki "carve" kelimesinden gelir.
+**English** · [Türkçe](README.tr.md)
 
-3B baskı yapanlar için hızlı, sade bir **3B dosya önizleme ve düzenleme** uygulaması.
-Modeli açın, kontrol edin, onarın, baskıya hazırlayın ve tek tıkla slicer'a gönderin.
+*Karva* comes from the English word "carve".
 
-**Windows** ana sürümdür.
+A fast, simple **3D file viewer and editor** for people who 3D print.
+Open a model, check it, repair it, get it ready to print and send it to your slicer with one click.
 
-> **macOS ve Linux deneme aşamasındadır.** Paketler otomatik testlerden geçer ama gerçek bilgisayarda henüz denenmedi. macOS paketi yalnız Apple işlemcili (M1 ve sonrası) Mac'ler içindir ve imzasızdır; ilk açılışta Sistem Ayarları → Gizlilik ve Güvenlik'ten izin gerekebilir. Fareyle önizleme yalnız Windows'ta, klasörde küçük resim Windows ve Linux'ta vardır. Sorun görürseniz [bildirin](https://github.com/bytek3d/karva-studio/issues).
+![Preview: model info and print check](docs/images/en-preview.png)
 
-Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve dosya yöneticisi eklentisi **saf Rust**'tır, C++ kodu yoktur.
+## What is it for?
 
-## Özellikler
+Karva Studio covers the steps between getting a model (downloaded, scanned or designed by you) and printing it. It is not a CAD program for drawing parts from scratch; it inspects, fixes and changes **models you already have**.
 
-### Önizleme
-- Hazır görünümler (3D, üst, ön, sağ, sol, arka, alt), tıklanıp sürüklenen yön küpü, üçgen ağ görünümü, yumuşak/düz gölgeleme, tabla ve eksenler, ekran görüntüsü.
-- Yeni sürüm denetimi: açılışta GitHub'daki son yayına bakar, varsa durum çubuğunda gösterir (Ayarlar'dan kapatılabilir).
-- Bilgisayar puanı: Ayarlar'da işlemci, bellek ve ekran kartını 10 üzerinden ölçer, hangi büyüklükte ne beklemeniz gerektiğini ve gerekli yazılımları gösterir.
-- Model bilgisi: boyut, üçgen ve köşe sayısı, alan, hacim, parça sayısı, renk.
-- Baskı kontrolü: su geçirmezlik, açık kenar, manifold olmayan kenar, ters yüz ve bozuk üçgen.
-- Koyu/açık tema, Türkçe/İngilizce arayüz.
-
-### Dosya yöneticisi önizlemesi
-- **Windows:** Gezgin'de küçük resimler ve fareyle üzerine gelince açılan, döndürülebilir 3B önizleme paneli. Panelden "Karva Studio ile aç" ya da "<slicer> ile aç" seçilebilir.
-- **Linux:** freedesktop küçük resim sağlayıcısı (`karva-studio --thumbnail giriş çıkış boyut`).
-- **macOS:** Quick Look eklentisi henüz planlama aşamasında.
-- Hepsi Ayarlar penceresinden açılıp kapatılır, dosya türleri de buradan seçilir.
-
-### Düzenleme araçları
-Araçlar üstteki şerit menüde Giriş, Modelle, Ağ ve onarım, Boya sekmelerine ayrılmıştır. Ayarı olan araç seçilince görüntünün üstünde kendi paneli açılır. Tıklanan model kalın dış hatla gösterilir.
-
-- **Model üzerinde:** taşı, döndür ve ölçekle tutamaçları; sürüklenip eğilebilen kesme düzlemi; oturabileceği yüzeylerin gösterilmesi. Shift adımlı ilerletir.
-- **Sağ tık menüsü:** bu yüzeyi yatır, buradan kes, bu parçayı boya / sil / yalnız bunu tut.
-- **Kısayollar:** V taşı, R döndür, S ölçekle, M aynala, L yatır, C kes, P it/çek, D delik, K şekillendir, T ölç, H içini boşalt, U yumuşat, A alanı boya, B fırça, G parçayı boya, J hazır şekil, I yüzey deseni, Y yazı, Z hamur, X renk değiştir, [ ] fırça boyu, Esc aracı bırak, Ctrl+D çoğalt, Ctrl+A hepsini seç, Delete modeli sil.
-
-Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açılır. Bütün işlemler geri alınabilir: 40 adıma kadar, Ctrl+Z / Ctrl+Y.
-
-| Grup | Araçlar |
+| You want to | In Karva Studio |
 |---|---|
-| Bozuk alan | Bozuk yere tıklayın: çevresinin eğimine göre yeniden örülür. Bozukları bulup tek tek ya da topluca onarma, tek deliği tıklayarak kapatma |
-| Kırığı tamamla | Kırılan yüzeyi boyayın: eksik parça simetrik sağlam taraftan, çevredeki düz yüzlerden ya da sizin çiziminizden tamamlanır |
-| Tablaya böl | Büyük modeli seçilen yazıcının tablasına sığan, istenirse birbirine geçen parçalara ayırır; hazır yazıcı listesi ve özel ölçü. Kesim yerleri sürüklenebilir, yazıcı tablası ekranda gösterilebilir |
-| Seçim | Fırça, kenarlarla sınırlı alan ya da parça seçimi; seçileni onar, yumuşat, düzleştir, kaldır/göm, yeniden ör, sadeleştir, boya, sil, ayrı model yap |
-| Ağ | Eşit üçgenlerle yeniden örme, tek kapalı gövde olarak baştan katılama ve kalınlaştırma |
-| Taramadan katı | Üçgeni olmayan nokta bulutunu kapalı gövdeye çevirir: her yanı taranmış, altı açık ya da tek yüzlü. Başıboş noktalar atılır, eksikler kapanır, renkler korunur |
-| Hazır şekil | Kutu, silindir, küre, koni, halka, rampa; tablaya ya da tıklanan yere |
-| Onarım | Otomatik onar (kaynak, bozuk yüz, yön, delik, manifold olmayan kenar), delikleri kapat, yüzleri düzelt, küçük parçaları sil, içini dışına çevir |
-| Yüzey | Yumuşat (Taubin), keskinleştir, sadeleştir (QEM), üçgenleri incelt |
-| Tablaya yerleştir | Yüzeyden yatır (modelin oturabileceği yüzeyler saydam gösterilir, tıklanan tablaya gelir), otomatik yönlendir, tablaya oturt, tablada ortala |
-| Dönüştür | Taşı, döndür (hızlı ±90°), ölçekle (mm/% ve birim dönüştürme: inç, cm, m), aynala |
-| Kes | Eksene dik ya da eğik düzlemle kes. Kesit kapatılır, delikli kesitler de desteklenir. Alt, üst ya da iki parça yan yana tutulabilir. |
-| Bağlantı | Kesilen parçalara pin, ayrı pin, tırnaklı geçme ya da M2–M8 vida yuvası (plastiğe diş, ısıl insert, somun). Yerler otomatik ya da kesite tıklayarak seçilir. |
-| Çoklu model | Aynı tablaya model ekle (+ ya da sürükle-bırak), tıklayarak seç, çoğalt, tablaya diz, parçalara ayır, birleştir. 3MF'de ayrı nesne olarak kaydedilir. |
-| Malzeme tahmini | %20 dolulukta yaklaşık gram (PLA), bilgi kartında. |
-| Ölçüm | İki nokta arası mesafe, X/Y/Z farkı ve açı; köşe ve kenarlara yapışır. Tek tıkla et kalınlığı. Gerçek uzunluğu yazınca model ona göre ölçeklenir. |
-| İçini boşalt | Seçilen duvar kalınlığını bırakıp içini boşaltır; boşaltma deliği yalnız ilk duvardan açılabilir. |
-| Önizleme | Modeli değiştiren araçlar önce sonucu gösterir; Uygula deyince modele işlenir, Vazgeç deyince model olduğu gibi kalır |
-| Katmanlar | Her işlem listede bir katmandır: kapatılır, silinir ya da çift tıklanıp ayarları değiştirilir |
-| Proje dosyası | `.3bc`: model, katmanlar ve ayarları tek dosyada; sonra kaldığınız yerden devam edersiniz |
-| Yüzey deseni | 65 hazır desen ve 30 hazır çizim (çiçek, böcek, hayvan…; sepet örgü, halat, zincir, iç içe halkalar; karbon fiber; 12 araç içi deri/trim dokusu; 10 ahşap: damar, lambri, parke, kütük, kabuk, bambu…; geometrik; taş, deri, dövme metal gibi doğal) ya da kendi SVG'niz; bütün modele, seçilen tarafa (ön, arka, yan, üst…), alana ya da fırçayla seçilen yere kabartma/oyma. Yön (otomatik, yatay, dikey), boyut, derinlik, aralık, açı, doluluk ayarlı, canlı önizlemeli; köşelerde bölünmeden tek parça sarılabilir, desenler adıyla aranır |
-| Bük / Bur | Modeli X, Y ya da Z boyunca burma, bükme, daraltma; canlı önizlemeli |
-| Hamur | Modeli oyun hamuru gibi tutup çekme, uzatıp bükme, şişirme, burma; canlı önizlemeli |
-| Yazı ve parça ekle | Kabartma/oyma yazı ve hazır şekiller; istenirse yüzeyin biçimini alır. Parçanın kendi okları ve halkaları vardır, sonradan çift tıklayıp ya da katmanındaki kalemle yeniden düzenlenir |
-| İnceleme | Kesit görünümü, destek isteyen çıkıntılar, ince duvarlar |
-| İnce duvar | Seçtiğiniz kalınlıktan ince yerleri bulur ve yalnız onları kalınlaştırır |
-| SVG / çizim | Hazır çizimi ya da kendi SVG'nizi tek parça olarak istediğiniz yere kabartır, oyar ya da ayrı model yapar |
-| Yüzeyden birleştir | İki parçayı tıkladığınız yüzeylerden yanaştırıp tek gövde yapar ya da aralarını doldurur |
-| Gövdeler | Üst üste binen gövdeleri kaynaştır, bir modeli diğerinden çıkar, iki modelin kesişimini al |
-| Mesh | Delik del (yuvarlak, kare, altıgen), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
-| Renk | Kenarlarla sınırlı alanı seçip boya (kenar açısı ayarlanır), fırça ile boya (istenirse yalnız tıklanan alanda), parçayı boya, tümünü boya, rengi kaldır (renkler 3MF, PLY, OBJ ve OFF'a yazılır) |
+| See quickly what is in a file | Open it, or hover over it in Windows Explorer |
+| Know whether it will print well | Open edges, flipped faces, thin walls and overhangs are shown |
+| Fix a broken model or one with holes | Auto repair, fill holes, heal a bad area with a brush |
+| Make a 3D scan printable | Scan to solid, close open ends, smooth with a brush |
+| Complete a broken part | Rebuild break: from symmetry, from its surroundings or from your drawing |
+| Print a model too big for your printer | Split to plate: parts with pins that fit together |
+| Personalize a model | Text, SVG drawings, surface patterns, color, ready-made shapes |
+| Fix a model with the wrong size | Measure two points and type the real length |
 
-### Asistan (yapay zekâ)
-- Üst çubuktaki yıldız düğmesi sohbet panelini açar: "yüksekliğini 100 mm yap", "ön yüzüne ALİ yaz", "dış yüzüne petek deseni ver" gibi istekleri programın araçlarıyla yapar.
-- Bilgisayarda kurulu ajanı kullanır: Claude (masaüstü uygulamasının içindeki de olur), Gemini CLI, Antigravity ya da Codex. İlk kullanımda gerekirse "Giriş yap" düğmesi çıkar. Anahtar istemez; ajan kendi hesabınızla çalışır, kullanım oradan düşer.
-- Her değişiklik önce önizlenir, siz onaylarsınız (isterseniz kapatılır). İşlemler katman olarak eklenir, geri alınabilir.
-- Yazdıklarınız ile modelin adı, ölçüleri ve katmanları ajanın hizmetine gider; model dosyası gitmez.
+**Who is it for?** Hobbyists with a 3D printer, people who scan objects, teachers, and anyone repairing or replacing parts. Use in a business or for paid work [needs permission](#license).
 
-### Slicer'a gönderme
-- Kurulu slicer'lar otomatik bulunur (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Creality Print vb.). Sistemin varsayılanı listenin başında gelir.
-- Model değişmediyse özgün dosya gönderilir. Düzenlendiyse geçici bir dosyaya yazılıp o gönderilir: renksiz tek model STL, renkli ya da birden çok model 3MF.
+## Download
 
-## Desteklenen biçimler
+Installers are on the [Releases](https://github.com/bytek3d/karva-studio/releases) page. For Windows there is an installer and a single `.exe` that needs no installation.
 
-| Biçim | Okuma | Yazma | Renk |
+**Windows** is the main version.
+
+> **macOS and Linux are experimental.** The packages pass automated tests but have not been tried on real computers yet. The macOS package is for Apple silicon (M1 and later) only and is not signed; on first launch you may have to allow it in System Settings → Privacy & Security. Hover preview is available on Windows only, folder thumbnails on Windows and Linux. If you see a problem, please [report it](https://github.com/bytek3d/karva-studio/issues).
+
+## Quick start
+
+1. Open a file with **Open**, or drop it on the window. The model is centered on the plate.
+2. Check the info card on the right. If it does not say *Watertight*, choose **Edit → Mesh & repair → Auto repair**.
+3. Pick a tool from the ribbon. Hover over a tool to see what it does, with a drawing.
+4. Tools that change the model show a preview first: **Apply** keeps the result, **Cancel** leaves the model as it was.
+5. Choose **Send to slicer**, or **Save As** to export.
+
+## Features
+
+### Viewing
+- Ready-made views (3D, top, front, right, left, back, bottom), a view cube you can click and drag, triangle mesh view, smooth/flat shading, plate and axes, screenshots.
+- Printer plate: draws the build volume of your printer; models that do not fit turn red.
+- Layer slider: move through the model layer by layer, as in a slicer.
+- Open edges can be shown in a color that contrasts with the model.
+- Model info: size, triangle and vertex count, area, volume, number of parts, color, approximate filament weight.
+- Print check: watertightness, open edges, non-manifold edges, flipped and degenerate triangles.
+- Dark and light theme.
+- English and Turkish interface: it follows the system language on first launch and remembers your choice if you change it.
+- Update check: looks at the latest GitHub release on launch and shows it in the status bar (can be turned off in Settings).
+- PC score: rates your processor, memory and graphics card out of 10 and tells you what model sizes to expect to work well.
+
+### File manager preview
+- **Windows:** thumbnails in Explorer and a 3D preview panel that opens when you hover over a file and can be rotated. The panel can open the file in Karva Studio or in your slicer.
+- **Linux:** freedesktop thumbnailer (`karva-studio --thumbnail input output size`).
+- **macOS:** a Quick Look extension is planned.
+- Everything can be turned on or off in Settings, including which file types are covered.
+
+### Editing
+Tools are grouped in a ribbon with the tabs Home, Modeling, Mesh & repair and Paint. A tool with settings opens its own panel over the view.
+
+![Simplifying only the area painted with the brush](docs/images/en-brush.png)
+
+![Split to plate: the orange planes are the cuts](docs/images/en-split.png)
+
+![Surface pattern](docs/images/en-pattern.png)
+
+| Group | Tools |
+|---|---|
+| Auto repair | Welding, bad faces, orientation, holes and non-manifold edges; each step can be turned off. Can also keep the surface exactly as it is and close only the open ends |
+| Heal bad area | Click or brush over a damaged spot and it is rebuilt to follow the slope around it. Finds defects and repairs them one by one or all at once; closes a single hole with a click |
+| Rebuild break | Paint the broken surface: the missing piece is completed from the intact, symmetric side, from the flat faces around it or from your drawing |
+| Split to plate | Splits a large model into parts that fit your printer, with optional pins or snaps. List of common printers plus custom sizes. The cuts are shown beforehand and can be dragged |
+| Surface | Smooth, sharpen, simplify, subdivide. Works on the whole model or only where you move the brush |
+| Remesh and solids | Remesh with even triangles, rebuild as one closed solid, thicken |
+| Thin walls | Finds places thinner than you choose and thickens only those; limited to a brushed area if you like |
+| Selection | Select with a brush, by area or by part; then heal, smooth, flatten, raise or sink, remesh, simplify, paint, delete or make a separate model |
+| Scan to solid | Turns a point cloud into a closed body. Removes stray points, fills gaps, keeps colors |
+| Place on plate | Lay flat on a chosen face, auto orient, drop to plate, center |
+| Transform | Move, rotate, scale (mm, % and unit conversion), mirror |
+| Measure | Distance, X/Y/Z difference and angle between two points, wall thickness with a single click. Type the real length and the model is scaled to match |
+| Cut | Straight or tilted cutting plane, with capped sections. Keep one side or both |
+| Connectors | Pins, separate pins, snaps or M2–M8 screw holes for cut parts; placed automatically or by clicking |
+| Multiple models | Add models to the same plate, duplicate, arrange, split into parts, merge. Saved as separate objects in 3MF |
+| Bodies | Fuse overlapping bodies, subtract one model from another, intersect |
+| Join by faces | Brings two parts together at the faces you click, or fills the gap between them |
+| Hollow | Hollows the model to a wall thickness, with an optional drain hole |
+| Text and parts | Raised or engraved text and ready-made shapes that can follow the surface. They can be edited again later |
+| SVG / drawing | Raises, engraves or adds a ready-made drawing or your own SVG as a separate model |
+| Surface pattern | 65 patterns and 30 drawings (wood, leather, woven, geometric, stone and more) or your own SVG; on the whole model, one side, an area or a brushed spot |
+| Shape | Drill holes, push/pull flat faces, sculpting brush, clay, bend and twist |
+| Inspect | Section view, overhangs that need support, thin walls |
+| Color | Paint an area, brush, a whole part or everything. Colors are saved to 3MF, PLY, OBJ and OFF |
+| Layers | Every operation is a layer you can turn off, delete or double-click to change its settings |
+| Project file | `.3bc` keeps the model, layers and settings in one file so you can continue later |
+
+You can undo up to 40 steps with Ctrl+Z / Ctrl+Y.
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+
+| Key | Action | Key | Action |
 |---|---|---|---|
-| STL (ikili/ASCII) | ✔ | ✔ | — |
+| V | Move | U | Smooth |
+| R | Rotate | N | Select & edit |
+| S | Scale | Q | Heal bad area |
+| M | Mirror | O | Close one hole |
+| L | Lay flat | A | Paint area |
+| C | Cut | B | Paint brush |
+| P | Push / pull | G | Paint part |
+| D | Drill | X | Swap color |
+| K | Sculpt | [ ] | Brush size |
+| Z | Clay | Shift | Move in steps |
+| T | Measure | Esc | Leave tool |
+| H | Hollow | Ctrl+D | Duplicate |
+| J | Add shape | Ctrl+A | Select all |
+| I | Surface pattern | Delete | Delete model |
+| Y | Text | Ctrl+O / Ctrl+S | Open / save |
+
+</details>
+
+### Assistant (AI)
+- The star button in the top bar opens a chat: requests such as "make it 100 mm tall", "write ALI on the front" or "put a honeycomb pattern on the outside" are carried out with the program's own tools.
+- It uses an agent already on your computer: Claude, Gemini CLI, Antigravity or Codex. No API key is needed; the agent runs with your own account and its usage counts there.
+- Every change is previewed first and you approve it (this can be turned off). Changes are added as layers and can be undone.
+- What you type, plus the model's name, dimensions and layers, is sent to the agent's service. The model file is not sent.
+
+### Send to slicer
+- Installed slicers are found automatically (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Creality Print and others).
+- An unchanged model is sent as the original file. An edited one is written to a temporary file: STL for a single model without color, 3MF for colored or multiple models.
+
+## Supported formats
+
+| Format | Read | Write | Color |
+|---|---|---|---|
+| STL (binary/ASCII) | ✔ | ✔ | — |
 | OBJ | ✔ | ✔ | ✔ |
-| PLY (ikili/ASCII) | ✔ | ✔ | ✔ |
+| PLY (binary/ASCII) | ✔ | ✔ | ✔ |
 | OFF | ✔ | ✔ | ✔ |
-| 3MF (Bambu Studio / OrcaSlicer filament ve boya renkleri dahil) | ✔ | ✔ | ✔ |
+| 3MF (including Bambu Studio / OrcaSlicer filament and paint colors) | ✔ | ✔ | ✔ |
 | STEP / STP | ✔ | — | — |
-| Nokta bulutu: PLY, OBJ, XYZ, PTS, ASC, PCD | ✔ | — | ✔ |
+| Point clouds: PLY, OBJ, XYZ, PTS, ASC, PCD | ✔ | — | ✔ |
 
-## Derleme ve çalıştırma
+## Building from source
 
-### Gereksinimler
-- [Rust](https://rustup.rs) (stable) ve [Node.js](https://nodejs.org) 20+
-- Tauri 2 sistem bağımlılıkları: <https://v2.tauri.app/start/prerequisites/>
-  - **Windows:** Visual Studio Build Tools (C++ masaüstü iş yükü) ve WebView2 (Windows 11'de hazır gelir)
+The interface is built with **Tauri 2 + React + Three.js**. The geometry core and the file manager extension are **pure Rust**, with no C++ code.
+
+### Requirements
+- [Rust](https://rustup.rs) (stable) and [Node.js](https://nodejs.org) 20+
+- Tauri 2 system dependencies: <https://v2.tauri.app/start/prerequisites/>
+  - **Windows:** Visual Studio Build Tools (Desktop development with C++) and WebView2 (included in Windows 11)
   - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
   - **Linux (Debian/Ubuntu):**
     ```bash
     sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
     ```
 
-### Komutlar (üç platformda aynı)
+### Commands (the same on all three platforms)
 ```bash
-npm install                 # arayüz bağımlılıkları
-npm run tauri dev           # geliştirme modunda aç
-npm run tauri build         # paketli sürüm (nsis, dmg/app, deb/AppImage)
-npm run tauri build -- --no-bundle   # yalnız çalıştırılabilir dosya
+npm install                 # interface dependencies
+npm run tauri dev           # run in development mode
+npm run tauri build         # packaged version (nsis, dmg/app, deb/AppImage)
+npm run tauri build -- --no-bundle   # executable only
 ```
 
-### Testler
+### Tests
 ```bash
-cargo test -p mesh-core     # geometri çekirdeği
-cargo test -p karva-studio       # uygulama arka ucu
-npm run build               # TypeScript denetimi + arayüz derlemesi
+cargo test -p mesh-core      # geometry core
+cargo test -p karva-studio   # application back end
+npm run build                # TypeScript check + interface build
 ```
 
-## Proje yapısı
+## Project structure
 
 ```
 karva-studio/
 ├─ crates/
-│  ├─ mesh-core/        Saf Rust geometri çekirdeği
-│  │  ├─ io/            STL, OBJ, PLY, OFF, 3MF okuma/yazma
-│  │  ├─ step/          STEP → üçgen ağ (truck)
-│  │  ├─ ops/           Düzenleme: repair, heal, remesh, shapes, smooth, decimate, cut, boolean, connect, imprint, sculpt, transform, color, triangulate
-│  │  ├─ stats.rs       Baskı kontrolü ve ölçüler
-│  │  └─ render.rs      Yazılım çizici (küçük resim ve önizleme paneli)
-│  └─ shell-ext/        Windows Gezgin küçük resim eklentisi (COM DLL, Rust)
-├─ src-tauri/           Tauri uygulaması
+│  ├─ mesh-core/        Geometry core in pure Rust
+│  │  ├─ io/            Reading/writing STL, OBJ, PLY, OFF, 3MF
+│  │  ├─ step/          STEP → triangle mesh (truck)
+│  │  ├─ ops/           Editing operations: repair, cut, boolean, smooth, remesh, sculpt…
+│  │  ├─ stats.rs       Print check and measurements
+│  │  └─ render.rs      Software renderer (thumbnails and preview panel)
+│  └─ shell-ext/        Windows Explorer thumbnail extension (COM DLL, Rust)
+├─ src-tauri/           Tauri application
 │  └─ src/
-│     ├─ document.rs    Açık belge, kaydetme, geri al/yinele
-│     ├─ edit.rs        Düzenleme komutları
-│     ├─ slicers.rs     Kurulu slicer'ları bulma ve açma
-│     └─ integration/   Gezgin/Linux entegrasyonu, fareyle önizleme ajanı
-├─ src/                 React arayüzü
-│  ├─ components/       Paneller ve pencereler
-│  └─ lib/              Three.js sahnesi, komut köprüsü, TR/EN metinler
-├─ assets/icon.svg      Uygulama simgesi (kaynak; 64 px ve altı icon-small.svg)
-└─ samples/             Sentetik deneme modelleri
+│     ├─ document.rs    Open document, saving, undo/redo
+│     ├─ edit.rs        Editing commands
+│     ├─ slicers.rs     Finding and opening installed slicers
+│     └─ integration/   Explorer/Linux integration, hover preview agent
+├─ src/                 React interface
+│  ├─ components/       Panels and windows
+│  └─ lib/              Three.js scene, command bridge, TR/EN texts
+├─ docs/images/         README screenshots
+└─ samples/             Synthetic test models
 ```
 
-## Yapımcı
+## Made by
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/bytek-dark.png">
   <img src="assets/bytek-light.png" height="48" alt="ByTEK 3D">
 </picture>
 
-Karva Studio'nun yapımcısı ve sahibi **ByTEK**'tir ([github.com/bytek3d](https://github.com/bytek3d)). © 2026 ByTEK
+Karva Studio is made and owned by **ByTEK** ([github.com/bytek3d](https://github.com/bytek3d)). © 2026 ByTEK
 
-## Lisans
+## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE). Kaynak kodu açıktır, **ticari olmayan** kullanım ücretsizdir.
+[PolyForm Noncommercial 1.0.0](LICENSE). The source code is available and **noncommercial** use is free.
 
-- **Serbest:** kişisel kullanım, hobi, eğitim ve araştırma; kodu değiştirmek ve aynı şartlarla paylaşmak.
-- **İzin gerekir:** programı ya da kodunu satmak, işletmede ya da para kazandıran bir işte kullanmak. Ticari izin için [ByTEK](https://github.com/bytek3d) ile iletişime geçin.
+- **Allowed:** personal use, hobby, education and research; changing the code and sharing it under the same terms.
+- **Needs permission:** selling the program or its code, or using it in a business or for paid work. For commercial permission, contact [ByTEK](https://github.com/bytek3d).
 
-Bu özet bilgi içindir, geçerli olan [LICENSE](LICENSE) metnidir. Kullanılan üçüncü taraf paketler kendi lisanslarıyla dağıtılır.
+This summary is for information only; the [LICENSE](LICENSE) text is what applies. Third-party packages are distributed under their own licenses.

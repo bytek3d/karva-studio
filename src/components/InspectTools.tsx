@@ -3,7 +3,9 @@ import { fmt, useT } from "../lib/i18n";
 import { wallThickness } from "../lib/api";
 import { resumedOp } from "../lib/memo";
 import { AXES } from "../lib/tools";
-import { fmtNum } from "../lib/format";
+import { fmtNum, fmtShort } from "../lib/format";
+import { toRanges } from "../lib/topology";
+import { useArea } from "./AreaBrush";
 import { Apply, Check, Field, Hint, Num, Seg, Slider, SmallBtn } from "./controls";
 import type { ToolProps } from "./OptionsPanel";
 
@@ -56,12 +58,13 @@ export function Overhang({ stats, view }: ToolProps) {
 }
 
 /** İnce duvarlar */
-export function Thickness({ stats, view, target, busy, run }: ToolProps) {
+export function Thickness({ stats, view, target, busy, run, stale }: ToolProps) {
   const t = useT();
   const [from] = useState(() => resumedOp("thicken"));
   const [wall, setWall] = useState(from?.min ?? 0.8);
   const [soft, setSoft] = useState(from?.soft ?? true);
   const [all, setAll] = useState<Float32Array | null>(null);
+  const brush = useArea({ stats, view, stale, fixed: !!from, shown: false });
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -86,7 +89,9 @@ export function Thickness({ stats, view, target, busy, run }: ToolProps) {
     return { faces, least };
   }, [all, wall, target, view]);
   const area = useMemo(() => view()?.faceInfo(faces)?.area ?? 0, [faces, view]);
-  useEffect(() => view()?.setPicked(faces, "#e5534b", 0.85), [faces, view]);
+  // boyama başlayınca yalnız kalınlaşacak yerler kırmızı kalır
+  const marked = useMemo(() => (brush.on && brush.sel.size ? new Set([...faces].filter((f) => brush.sel.has(f))) : faces), [faces, brush.on, brush.sel]);
+  useEffect(() => view()?.setPicked(marked, "#e5534b", 0.85), [marked, view]);
   useEffect(() => () => view()?.setPicked(null), [view]);
   return (
     <>
@@ -100,9 +105,10 @@ export function Thickness({ stats, view, target, busy, run }: ToolProps) {
           <Field label={t.thArea}>
             <b className="text-[13px] tabular-nums">{fmtNum((100 * area) / Math.max(stats.area, 1e-9), 1)}%</b>
           </Field>
+          {brush.ui}
           <Check label={t.thSoft} value={soft} onChange={setSoft} def={true} />
-          <Apply label={t.thDo} disabled={busy || !faces.size} onClick={() => run({ op: "thicken", min: wall, soft })} />
-          <Hint>{faces.size ? t.hintThickness : fmt(t.thNone, { n: wall })}</Hint>
+          <Apply label={t.thDo} disabled={busy || !marked.size || brush.empty} onClick={() => run(brush.on ? { op: "region", ranges: toRanges(marked), action: { kind: "thicken", min: wall, soft } } : { op: "thicken", min: wall, soft })} />
+          <Hint>{faces.size ? t.hintThickness : fmt(t.thNone, { n: fmtShort(wall) })}</Hint>
         </>
       )}
     </>

@@ -1,9 +1,16 @@
+/** Sayılar arayüz diliyle yazılır (sistem bölgesiyle değil): 1.234,5 / 1,234.5 */
+let locale = "tr-TR";
+export const setLocale = (lang: "tr" | "en") => void (locale = lang === "tr" ? "tr-TR" : "en-US");
+
 export function fmtNum(n: number, digits = 2): string {
-  return n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  return n.toLocaleString(locale, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
+/** En çok `digits` basamak; sondaki sıfırlar yazılmaz */
+export const fmtShort = (n: number, digits = 2) => n.toLocaleString(locale, { maximumFractionDigits: digits });
+
 export function fmtInt(n: number): string {
-  return n.toLocaleString();
+  return n.toLocaleString(locale);
 }
 
 export function fmtBytes(b: number): string {

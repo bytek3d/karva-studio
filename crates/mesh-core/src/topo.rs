@@ -103,7 +103,7 @@ impl Surface {
         Self::of(l.map(|[a, b]| [a, b, b]).collect())
     }
 
-    fn of(tris: Vec<[[f32; 3]; 3]>) -> Self {
+    pub(crate) fn of(tris: Vec<[[f32; 3]; 3]>) -> Self {
         let n = tris.len();
         let mut s = Self { tris, nodes: Vec::new() };
         s.build(0, n);

@@ -183,6 +183,17 @@ fn integration_status() -> integration::IntegrationStatus {
     integration::status()
 }
 
+/// Arayüz dili: Gezgin önizleme paneli de bunu kullanır
+#[tauri::command]
+fn set_language(lang: String) {
+    #[cfg(windows)]
+    if std::env::var_os("KARVA_NO_INTEGRATION").is_none() && matches!(lang.as_str(), "tr" | "en") {
+        integration::set_lang(&lang);
+    }
+    #[cfg(not(windows))]
+    let _ = lang;
+}
+
 #[tauri::command]
 async fn integration_set(settings: integration::IntegrationSettings) -> Result<integration::IntegrationStatus, String> {
     tauri::async_runtime::spawn_blocking(move || integration::set(&settings)).await.map_err(|e| e.to_string())?
@@ -417,6 +428,53 @@ mod tests {
         }
     }
 
+    /// Arka uçtaki her Türkçe metnin `errors.ts` içinde İngilizcesi olmalı
+    #[test]
+    fn errors_are_translated() {
+        let known = include_str!("../../src/lib/errors.ts");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // kendi iki dilli metinleri olanlar
+        let own = ["hover.rs", "crash.rs", "main.rs"];
+        let (mut dirs, mut missing, mut seen) = (vec![root.join("src"), root.join("../crates/mesh-core/src")], Vec::new(), 0);
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {
+                if e.is_dir() {
+                    dirs.push(e);
+                    continue;
+                }
+                let name = e.file_name().unwrap().to_string_lossy().into_owned();
+                if !name.ends_with(".rs") || own.contains(&name.as_str()) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&e).unwrap().replace("\r\n", "\n");
+                for line in text.split("#[cfg(test)]\nmod tests").next().unwrap().split("#[cfg(test)]\npub(crate) mod tests").next().unwrap().lines() {
+                    let line = line.trim();
+                    if line.starts_with("//") || ["log(", "expect(", "assert", "println!", "fatal("].iter().any(|x| line.contains(x)) {
+                        continue;
+                    }
+                    for s in line.split('"').skip(1).step_by(2).filter(|s| s.chars().any(|c| "çğıöşüÇĞİÖŞÜ".contains(c))) {
+                        // {e}, {:.2}, {fmt} hepsi {}
+                        let mut key = String::new();
+                        let mut skip = false;
+                        for c in s.chars() {
+                            match c {
+                                '{' => { key.push_str("{}"); skip = true }
+                                '}' => skip = false,
+                                _ if !skip => key.push(c),
+                                _ => {}
+                            }
+                        }
+                        seen += 1;
+                        if !known.contains(&format!("[\"{key}\"")) {
+                            missing.push(format!("{name}: {key}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 150 && missing.is_empty(), "{seen} metin, İngilizcesi olmayan: {missing:#?}");
+    }
+
     /// Sürüm kaynağı kökteki Cargo.toml; tauri.conf.json'da sürüm yazılmaz, package.json elle eşlenir
     #[test]
     fn versions_match() {
@@ -558,7 +616,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             crash::fatal(&format!("Başlatılamadı: {e}"));
