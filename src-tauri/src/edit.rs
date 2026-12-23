@@ -21,7 +21,8 @@ pub enum EditOp {
     Repair { #[serde(default)] options: repair::RepairOptions },
     FixNormals,
     FlipAll,
-    FillHoles,
+    /// `rim`: açık yüzeyin dış kenarı da kapanır (alanı olmayan eski projelerde öyleydi)
+    FillHoles { #[serde(default = "all")] rim: bool },
     RemoveSmallShells { percent: f32 },
     /// `keep`: bu açıdan (derece) keskin kenarlar yerinde kalır
     Smooth { iterations: u32, strength: f32, #[serde(default)] keep: Option<f32> },
@@ -77,6 +78,10 @@ pub enum EditOp {
     Texture { #[serde(default)] ranges: Vec<[u32; 2]>, pattern: pattern::Pattern },
     /// Bir eksen boyunca burma, bükme, daraltma
     Deform { kind: deform::Kind, amount: f32, #[serde(default)] dir: f32, #[serde(default = "up")] axis: usize },
+}
+
+fn all() -> bool {
+    true
 }
 
 fn up() -> usize {
@@ -228,6 +233,7 @@ impl OpReport {
             a.holes += b.holes;
             a.shells += b.shells;
             a.removed_shells += b.removed_shells;
+            a.left_open += b.left_open;
             a.untangled += b.untangled;
         }
         if let Some(b) = o.rebuilt {
@@ -269,7 +275,8 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         EditOp::Repair { options } => r.repair = Some(repair::repair_with(m, options)),
         EditOp::FixNormals => r.count = Some(repair::fix_orientation(m)),
         EditOp::FlipAll => repair::flip_all(m),
-        EditOp::FillHoles => r.count = Some(repair::fill_holes(m, 100_000)),
+        EditOp::FillHoles { rim: true } => r.count = Some(repair::fill_holes(m, 100_000)),
+        EditOp::FillHoles { rim: false } => r.count = Some(repair::fill_inner_holes(m, f32::INFINITY).0),
         EditOp::RemoveSmallShells { percent } => r.count = Some(repair::remove_small_shells(m, *percent)),
         EditOp::Smooth { iterations, strength, keep } => smooth::smooth_keep(m, *iterations, *strength, *keep),
         EditOp::Sharpen { amount } => smooth::sharpen(m, *amount),

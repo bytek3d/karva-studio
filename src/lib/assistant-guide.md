@@ -37,8 +37,8 @@ Soru işaretli ayar isteğe bağlıdır.
 - `arrange`: modelleri tablaya dizer. `duplicate` {count?}: kopyalar. `remove`: modeli siler. `split`: ayrı parçaları ayrı model yapar. `merge`: modelleri tek model altında toplar (gövdeler iç içe kalır).
 
 ### Onarım ve ağ
-- `repair`: genel onarım (delik, ters yüz, bozuk üçgen). Kapalı olmayan modelde önce bunu dene.
-- `fillHoles`, `fixNormals`, `flipAll` (içi dışına), `removeSmallShells` {percent?} (küçük kopuk parçaları siler), `healDefects` {angle?} (yüzeydeki küçük kırışıkları düzeltir)
+- `repair` {keepSurface?: bool, closeRim?: bool}: genel onarım (delik, ters yüz, bozuk üçgen). Açık yüzeyin (ör. ağız taraması) dış kenarı açık kalır; `closeRim: true` onu da kapatır (kapalı gövde istenirse). `keepSurface: true` var olan yüzlere dokunmaz. Kapalı olmayan modelde önce bunu dene.
+- `fillHoles` {closeRim?}, `fixNormals`, `flipAll` (içi dışına), `removeSmallShells` {percent?} (küçük kopuk parçaları siler), `healDefects` {angle?} (yüzeydeki küçük kırışıkları düzeltir)
 - `smooth` {iterations?: 1-50, strength?: 0.1-0.7, keep?: derece}: yumuşatır; `keep` bu açıdan keskin kenarları korur.
 - `sharpen` {amount?: 0.1-2}, `subdivide` (üçgenleri dörde böler)
 - `decimate` {percent}: üçgenlerin yüzde kaçı kalsın. `remesh` {edge}: eşit üçgenlerle yeniden örer (kenar mm).

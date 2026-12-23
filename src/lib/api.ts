@@ -220,12 +220,18 @@ export interface RepairOptions {
   holes: boolean;
   maxHole: number;
   smallShells: number;
+  /** var olan yüzlerin yeri değişmez */
+  keepSurface?: boolean;
+  /** açık yüzeyin (tarama) dış kenarı da kapatılır; yoksa true */
+  closeRim?: boolean;
 }
 
 export type EditOp =
   | { op: "move" | "rotate" | "scale"; x: number; y: number; z: number }
   | { op: "mirror"; axis: number }
-  | { op: "dropToPlate" | "center" | "place" | "autoOrient" | "fixNormals" | "flipAll" | "fillHoles" | "subdivide" | "clearColor" }
+  | { op: "dropToPlate" | "center" | "place" | "autoOrient" | "fixNormals" | "flipAll" | "subdivide" | "clearColor" }
+  /** `rim`: açık yüzeyin dış kenarı da kapanır */
+  | { op: "fillHoles"; rim: boolean }
   | { op: "repair"; options: RepairOptions }
   | { op: "layDir"; dir: Vec3; point: Vec3 }
   | { op: "layFlatFace" | "removeShell" | "keepShell"; face: number }
@@ -351,7 +357,7 @@ export interface EditResult {
   /** işlemden sonra seçili model; null: hepsi */
   selected: number | null;
   report: {
-    repair?: { welded: number; removedFaces: number; flipped: number; holes: number; shells: number; removedShells: number; untangled: number };
+    repair?: { welded: number; removedFaces: number; flipped: number; holes: number; shells: number; removedShells: number; untangled: number; leftOpen: number };
     count?: number;
     faces?: [number, number];
     /** desen sığmadığı için kabalaşan ayrıntı (mm) */

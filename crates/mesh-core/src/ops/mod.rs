@@ -2,6 +2,7 @@
 
 pub mod arrange;
 pub mod boolean;
+pub(crate) mod cap;
 pub mod clay;
 pub mod color;
 pub mod connect;
@@ -103,7 +104,9 @@ pub fn boundary_loops(faces: &[[u32; 3]]) -> Vec<Vec<u32>> {
         }
     }
     let mut loops = Vec::new();
-    let starts: Vec<u32> = next.keys().copied().collect();
+    // sıra her koşuda aynı olsun
+    let mut starts: Vec<u32> = next.keys().copied().collect();
+    starts.sort_unstable();
     for s in starts {
         while next.get(&s).is_some_and(|v| !v.is_empty()) {
             let mut lp = vec![s];

@@ -6,7 +6,7 @@
 use super::triangulate::{add_interior_points, basis_from, delaunay, project, signed_area, triangulate, P2};
 use crate::mesh::{cross, dot, normalize, sub, Mesh, Rgba, DEFAULT_COLOR};
 use crate::stats::edge_key;
-use crate::topo::{neighbors, VertFaces, NONE};
+use crate::topo::{neighbors, Surface, VertFaces, NONE};
 use rayon::prelude::*;
 use std::collections::HashMap;
 
@@ -175,11 +175,22 @@ fn plan(m: &Mesh, lp: &[u32], ring: &[u32], flat: bool) -> Option<Patch> {
     verts.iter().flatten().all(|x| x.is_finite()).then(|| Patch { verts, faces: tris, lp: lp.to_vec() })
 }
 
-/// Düzleme açılamayan döngü: orta noktadan yelpaze
-fn fan(m: &Mesh, lp: &[u32]) -> Patch {
-    let n = lp.len();
-    let c = [0, 1, 2].map(|k| lp.iter().map(|&i| m.vertices[i as usize][k]).sum::<f32>() / n as f32);
-    Patch { verts: vec![c], faces: (0..n).map(|i| [i, (i + 1) % n, n]).collect(), lp: lp.to_vec() }
+/// Düzleme açılamayan döngü: kenarı izleyen en küçük yüzey
+fn film(m: &Mesh, lp: &[u32], on: &Surface) -> Patch {
+    let (verts, faces) = super::cap::cap(&lp.iter().map(|&i| m.vertices[i as usize]).collect::<Vec<_>>(), on);
+    Patch { verts, faces, lp: lp.to_vec() }
+}
+
+/// Döngüleri (yeni yüzlerin yönünde) kenarı izleyen en küçük yüzeyle kapatır
+pub(crate) fn film_over(m: &mut Mesh, lps: &[(Vec<u32>, Rgba)]) {
+    let on = Surface::new(m);
+    let made = lps
+        .iter()
+        // aynı köşeden iki kez geçen döngü orada bölünür
+        .flat_map(|(l, c)| loops(&(0..l.len()).map(|i| (l[i], l[(i + 1) % l.len()])).collect::<Vec<_>>()).into_iter().map(move |l| (l, *c)))
+        .map(|(l, c)| (film(m, &l, &on), c))
+        .collect();
+    add_patches(m, made);
 }
 
 /// Yamaları ekler. İki döngü köşesini bağlayan yama kenarı ağda zaten varsa ortasından bölünür:
@@ -478,7 +489,7 @@ fn fill(m: &mut Mesh, lps: Vec<Vec<u32>>, flat: bool) {
             ring.sort_unstable();
             ring.dedup();
             let c = m.face_colors.as_ref().and_then(|c| ring.first().map(|&f| c[f as usize])).unwrap_or(DEFAULT_COLOR);
-            (plan(m, l, &ring, flat).or_else(|| plan(m, l, &ring, true)).unwrap_or_else(|| fan(m, l)), c)
+            (plan(m, l, &ring, flat).or_else(|| plan(m, l, &ring, true)).unwrap_or_else(|| film(m, l, &Surface::new(m))), c)
         })
         .collect();
     add_patches(m, made);

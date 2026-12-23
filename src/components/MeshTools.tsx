@@ -16,7 +16,7 @@ const meanEdge = (s: MeshStats) => Math.sqrt(s.area / Math.max(s.faces, 1) / 0.4
 const nice = (v: number) => +v.toPrecision(2);
 
 /** Son kullanılan onarım ayarı (oturum boyunca); kapalı adımın sayısı da hatırlanır */
-const REPAIR = { weld: true, tol: 0.001, clean: true, orient: true, holes: true, limit: false, maxHole: 10, small: false, percent: 5 };
+const REPAIR = { weld: true, tol: 0.001, clean: true, orient: true, holes: true, limit: false, maxHole: 10, small: false, percent: 5, keep: false, rim: false };
 let lastRepair = REPAIR;
 
 /** Otomatik onarım: önce sorunlar ve adımlar gösterilir, "Onar"a basınca uygulanır */
@@ -25,7 +25,7 @@ export function Repair({ stats, busy, run }: ToolProps) {
   const [o, setO] = useState(() => {
     const x = resumedOp("repair")?.options;
     if (!x) return lastRepair;
-    return { ...lastRepair, weld: x.weld > 0, tol: x.weld || lastRepair.tol, clean: x.clean, orient: x.orient, holes: x.holes, limit: x.maxHole > 0, maxHole: x.maxHole || lastRepair.maxHole, small: x.smallShells > 0, percent: x.smallShells || lastRepair.percent };
+    return { ...lastRepair, weld: x.weld > 0, tol: x.weld || lastRepair.tol, clean: x.clean, orient: x.orient, holes: x.holes, limit: x.maxHole > 0, maxHole: x.maxHole || lastRepair.maxHole, small: x.smallShells > 0, percent: x.smallShells || lastRepair.percent, keep: !!x.keepSurface, rim: x.closeRim ?? true };
   });
   const set = (p: Partial<typeof o>) => setO((lastRepair = { ...o, ...p }));
   const issues = (
@@ -36,7 +36,7 @@ export function Repair({ stats, busy, run }: ToolProps) {
       [t.repDegenerate, stats.degenerateFaces],
     ] as [string, number][]
   ).filter((x) => x[1] > 0);
-  const check = (label: string, key: "weld" | "clean" | "orient" | "holes" | "limit" | "small") => <Check key={key} label={label} value={o[key]} onChange={(v) => set({ [key]: v })} def={REPAIR[key]} />;
+  const check = (label: string, key: "weld" | "clean" | "orient" | "holes" | "limit" | "small" | "keep" | "rim") => <Check key={key} label={label} value={o[key]} onChange={(v) => set({ [key]: v })} def={REPAIR[key]} />;
   const options: RepairOptions = {
     weld: o.weld ? o.tol : 0,
     clean: o.clean,
@@ -44,6 +44,8 @@ export function Repair({ stats, busy, run }: ToolProps) {
     holes: o.holes,
     maxHole: o.holes && o.limit ? o.maxHole : 0,
     smallShells: o.small ? o.percent : 0,
+    keepSurface: o.keep,
+    closeRim: o.holes && o.rim,
   };
   return (
     <>
@@ -57,11 +59,15 @@ export function Repair({ stats, busy, run }: ToolProps) {
             ))
           : t.repClean}
       </div>
+      {check(t.repKeep, "keep")}
+      {o.keep && <Hint>{t.repKeepTip}</Hint>}
       {check(t.repWeld, "weld")}
       {o.weld && <Slider label={t.repTol} value={o.tol * 1000} def={1} onChange={(v) => set({ tol: v / 1000 })} min={1} max={200} step={1} unit=" µm" />}
       {check(t.repFaces2, "clean")}
       {check(t.repOrient, "orient")}
       {check(t.toolFillHoles, "holes")}
+      {o.holes && stats.openEdges > 0 && check(t.repRim, "rim")}
+      {o.holes && stats.openEdges > 0 && <Hint>{t.repRimTip}</Hint>}
       {o.holes && check(t.repLimit, "limit")}
       {o.holes && o.limit && (
         <Field label={t.repMaxHole}>
@@ -230,7 +236,7 @@ export function CloseHole({ stats, busy, run, view }: ToolProps) {
         onChange={(v) => setFlat(v === 1)}
       />
       <div className="text-[12.5px] font-medium">{count ? fmt(t.holeCount, { n: count }) : t.holeNone}</div>
-      <SmallBtn disabled={busy || !count} onClick={() => run({ op: "fillHoles" })}>
+      <SmallBtn disabled={busy || !count} onClick={() => run({ op: "fillHoles", rim: false })}>
         {t.toolFillHoles}
       </SmallBtn>
       <Hint>{t.hintCloseHole}</Hint>

@@ -132,7 +132,8 @@ fn name(op: &EditOp) -> String {
 fn faces_of(op: &EditOp) -> Option<Vec<usize>> {
     match op {
         EditOp::LayFlatFace { face } | EditOp::PushPull { face, .. } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => Some(vec![*face]),
-        EditOp::FillRegion { faces, .. } => Some(faces.clone()),
+        // eski projelerde birleştirmenin yüz kaydı yoktur; onlar önceki gibi numarayla uygulanır
+        EditOp::FillRegion { faces, .. } | EditOp::JoinFaces { faces, .. } => Some(faces.clone()),
         _ => None,
     }
 }
@@ -205,7 +206,7 @@ impl Anchor {
         let mut op = op.clone();
         match &mut op {
             EditOp::LayFlatFace { face } | EditOp::PushPull { face, .. } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => *face = faces[0],
-            EditOp::FillRegion { faces: f, .. } => *f = faces,
+            EditOp::FillRegion { faces: f, .. } | EditOp::JoinFaces { faces: f, .. } => *f = faces,
             _ => {}
         }
         Ok(op)
@@ -455,6 +456,21 @@ mod tests {
         let painted: Vec<usize> = (0..12).filter(|&f| c[f][0] == 1).collect();
         assert!(painted.len() == 2 && painted.iter().all(|&f| r[0].mesh.face_normal(f)[2] > 0.9), "{painted:?}");
         assert!(l[1].error.is_none() && l[2].error.is_some(), "seçim başka yüzlere uygulanmaz");
+    }
+
+    #[test]
+    fn join_follows_its_faces() {
+        let base = vec![cube("a", 0.0), cube("b", 20.0)];
+        let (mut o, mut l) = (base.clone(), Vec::new());
+        edit(&mut o, &mut l, r#"{"op":"subdivide"}"#, None);
+        let na = o[0].mesh.faces.len();
+        let find = |i: usize, x: f32| (0..o[i].mesh.faces.len()).find(|&f| o[i].mesh.face_normal(f)[0] * x > 0.9).unwrap();
+        let (fa, fb) = (find(0, 1.0), na + find(1, -1.0));
+        edit(&mut o, &mut l, &format!(r#"{{"op":"joinFaces","faces":[{fa},{fb}],"angle":30,"fill":true}}"#), None);
+        assert!((o[0].stats.volume - 3000.0).abs() < 1.0);
+        l[0].on = false;
+        let r = rebuild(&base, &mut l, 0);
+        assert!(l[1].error.is_none() && r.len() == 1 && (r[0].stats.volume - 3000.0).abs() < 1.0, "{:?}", l[1].error);
     }
 
     #[test]

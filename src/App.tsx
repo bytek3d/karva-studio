@@ -388,7 +388,7 @@ export default function App() {
       if (rep.rebuilt) return fmt(t.repRebuilt, { d: rep.rebuilt.toFixed(2) });
       if (rep.repair) {
         const x = rep.repair;
-        return fmt(t.repRepair, { w: x.welded, r: x.removedFaces, f: x.flipped, h: x.holes }) + (x.removedShells ? `, ${fmt(t.repRemoved, { n: x.removedShells })}` : "") + (x.untangled ? `, ${fmt(t.repUntangled, { n: x.untangled })}` : "");
+        return fmt(t.repRepair, { w: x.welded, r: x.removedFaces, f: x.flipped, h: x.holes }) + (x.removedShells ? `, ${fmt(t.repRemoved, { n: x.removedShells })}` : "") + (x.untangled ? `, ${fmt(t.repUntangled, { n: x.untangled })}` : "") + (x.leftOpen ? `, ${fmt(t.repLeftOpen, { n: x.leftOpen })}` : "");
       }
       const n = rep.count ?? 0;
       if (op.op === "fillHoles") return fmt(t.repHoles, { n });

@@ -692,6 +692,19 @@ function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
   );
 }
 
+function FillHoles({ stats, busy, run }: ToolProps) {
+  const t = useT();
+  const [rim, setRim] = useState(false);
+  return (
+    <>
+      <Check label={t.repRim} value={rim} def={false} onChange={setRim} />
+      <Apply disabled={busy || !stats.openEdges} onClick={() => run({ op: "fillHoles", rim })} />
+      <Hint>{t.hintFillHoles}</Hint>
+      <Hint>{t.repRimTip}</Hint>
+    </>
+  );
+}
+
 function Hollow({ stats, busy, run }: ToolProps) {
   const t = useT();
   const [wall, setWall] = useState(resumedOp("hollow")?.wall ?? 2);
@@ -928,7 +941,8 @@ function FillShell({ run, view, color, setColor }: ToolProps) {
 }
 
 /** Model üstü etkileşimi olmayan araçlar */
-function Simple({ id, stats, busy, run, color, setColor }: ToolProps & { id: string }) {
+function Simple(p: ToolProps & { id: string }) {
+  const { id, stats, busy, run, color, setColor } = p;
   const t = useT();
   const [from] = useState(() => ({ shells: resumedOp("removeSmallShells"), smooth: resumedOp("smooth"), sharpen: resumedOp("sharpen"), decimate: resumedOp("decimate") }));
   const [pct, setPct] = useState(from.shells && from.shells.percent < 100 ? from.shells.percent : 5);
@@ -1002,8 +1016,7 @@ function Simple({ id, stats, busy, run, color, setColor }: ToolProps & { id: str
       return (
         <>
           <Field label={t.openEdges}>{stats.openEdges.toLocaleString()}</Field>
-          <Apply disabled={busy || !stats.openEdges} onClick={() => run({ op: "fillHoles" })} />
-          <Hint>{t.hintFillHoles}</Hint>
+          <FillHoles {...p} />
         </>
       );
     case "fixNormals":
