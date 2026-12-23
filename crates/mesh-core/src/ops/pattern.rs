@@ -217,7 +217,8 @@ pub fn apply(m: &mut Mesh, sel: &[u32], p: &Pattern) -> Result<f32, String> {
 fn apply_within(m: &mut Mesh, sel: &[u32], p: &Pattern, limit: usize) -> Result<f32, String> {
     p.check()?;
     let mut p = p.clone();
-    let even = if p.clean { even_out(m, sel, &p, limit) } else { None };
+    let meter = crate::cancel::Meter::new();
+    let even = if p.clean { meter.span(0.0, 0.3, || even_out(m, sel, &p, limit)) } else { None };
     // yeniden örülen alanda yalnız özgün modelde de keskin olan kenar keskin sayılır: örme kırışığı desende oyuk açmasın
     let real = (even.is_some() && p.keep_edges).then(|| {
         let mut on = vec![sel.is_empty(); m.faces.len()];
@@ -228,10 +229,12 @@ fn apply_within(m: &mut Mesh, sel: &[u32], p: &Pattern, limit: usize) -> Result<
     let (m_in, sel) = even.as_ref().map_or((&*m, sel), |(a, s)| (a, s.as_slice()));
     // model zaten sınırdaysa yine de işlenecek yer kalsın
     let limit = limit.max(m_in.faces.len() + limit / 5);
-    for _ in 0..10 {
+    for i in 0..10 {
+        meter.at(0.3 + 0.03 * i as f32);
         let mut out = m_in.clone();
         let q = if p.clean { p.smoothed() } else { p.clone() };
         if let Some(done) = emboss(&mut out, sel, &q, limit, real.as_ref().map(|r| r.as_ref()))? {
+            meter.at(0.7);
             if p.clean {
                 super::decimate::tidy(&mut out, &done, (p.depth.abs() * 0.03).clamp(0.003, 0.015));
             }

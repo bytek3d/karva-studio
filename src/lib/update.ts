@@ -1,6 +1,6 @@
 /**
  * Güncelleme denetimi: GitHub'daki son yayının etiketi uygulama sürümüyle karşılaştırılır.
- * İndirme ve kurma yoktur, yayın sayfası açılır. Depo adresi değişirse `src-tauri/src/lib.rs` `RELEASES` de değişir.
+ * İndirip kurma arka uçtadır (`src-tauri/src/update.rs`, `UpdateDialog`). Depo adresi değişirse `lib.rs` `RELEASES` ve `tauri.conf.json` `endpoints` de değişir.
  * Depo gizliyken ya da yayın yokken adres 404 verir ("none"); depo açılınca başka değişiklik gerekmez.
  */
 const LATEST = "https://api.github.com/repos/bytek3d/karva-studio/releases/latest";

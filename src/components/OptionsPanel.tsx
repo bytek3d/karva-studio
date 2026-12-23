@@ -14,11 +14,14 @@ import { ToolArt } from "./ToolArt";
 import { IconButton } from "./ui";
 import { Texture } from "./TexturePanel";
 import { Swatches } from "./Toolbox";
-import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, type Rim, RimChoice, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, XYZ, ZERO } from "./controls";
+import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, type Rim, RimChoice, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, useReset, XYZ, ZERO } from "./controls";
+import { Waiting } from "./Waiting";
 import { CloseHole, Defects, Heal, Reconstruct, Remesh, Repair, SelectFaces, Solidify, Mend } from "./MeshTools";
 import { Deform, Overhang, Section, Thickness } from "./InspectTools";
 import { memoKey, resumedOp } from "../lib/memo";
+import { THREAD_GAP, THREADS } from "../lib/threads";
 import { PlateSplit } from "./PlatePanel";
+import { AutoOrient, SupportTool } from "./PrintTools";
 import { partKey, Shape, SvgPart, TextPart } from "./PartTools";
 
 // ---------------------------------------------------------------- araç seçenekleri
@@ -43,12 +46,14 @@ export interface ToolProps {
   /** sağ tık menüsünden it/çek ve delik: başlangıç yüzü */
   toolHit: Hit | null;
   done: () => void;
+  /** bu aracın modele uygulanmış işlemlerini geri alır; yoksa tanımsız */
+  original?: () => void;
   /** ayar değişti: gösterilen önizleme artık bu ayarın sonucu değil */
   stale?: () => void;
 }
 
 /** Taşı ve döndür: değer alanları tutamaçla birlikte değişir */
-function MoveRotate({ kind, busy, run, view }: ToolProps & { kind: "move" | "rotate" }) {
+function MoveRotate({ kind, busy, run, view, original }: ToolProps & { kind: "move" | "rotate" }) {
   const t = useT();
   const [vec, setVec] = useState<Vec3>(ZERO);
   const go = async (v: Vec3, drag = false) => {
@@ -62,9 +67,10 @@ function MoveRotate({ kind, busy, run, view }: ToolProps & { kind: "move" | "rot
     return () => view()?.setGizmo(null);
   }, [kind, view, latest]);
   const idle = busy || vec.every((x) => x === 0);
+  const back = useReset(kind === "move" ? t.optOffset : t.optAngles, vec.some((x) => x !== 0), false, () => setVec(ZERO));
   return (
     <>
-      <Field label={kind === "move" ? t.optOffset : t.optAngles}>
+      <Field label={<>{kind === "move" ? t.optOffset : t.optAngles}{back}</>}>
         <XYZ v={vec} step={kind === "move" ? 1 : 5} set={(i, x) => setVec(setAt(vec, i, x))} onEnter={() => !idle && go(vec)} />
       </Field>
       <Apply label={t.apply} disabled={idle} onClick={() => go(vec)} />
@@ -76,6 +82,11 @@ function MoveRotate({ kind, busy, run, view }: ToolProps & { kind: "move" | "rot
             </SmallBtn>
           ))}
         </div>
+      )}
+      {original && (
+        <SmallBtn disabled={busy} onClick={original}>
+          {kind === "move" ? t.backPlace : t.backTurn}
+        </SmallBtn>
       )}
       <Hint>{kind === "move" ? t.hintMove : t.hintRotate}</Hint>
     </>
@@ -89,7 +100,7 @@ const UNITS: [string, number][] = [
   ["mm → in", 1 / 25.4],
 ];
 
-function Scale({ stats, busy, run, view }: ToolProps) {
+function Scale({ stats, busy, run, view, original }: ToolProps) {
   const t = useT();
   const dims = dimsOf(stats);
   const [f, setF] = useState<Vec3>(() => {
@@ -112,9 +123,13 @@ function Scale({ stats, busy, run, view }: ToolProps) {
   };
   const idle = busy || f.every((x) => x === 1);
   const enter = () => !idle && go(f);
+  const back = useReset(t.optScalePct, f.some((x) => Math.abs(x - 1) > 1e-6), false, () => setF([1, 1, 1]));
   return (
     <>
-      <IconButton icon={uniform ? Lock : Unlock} size={15} label={t.optUniform} active={uniform} onClick={() => setUniform(!uniform)} />
+      <div className="flex w-full items-center gap-1">
+        <IconButton icon={uniform ? Lock : Unlock} size={15} label={t.optUniform} active={uniform} onClick={() => setUniform(!uniform)} />
+        {back}
+      </div>
       <Field label={t.optSize}>
         <XYZ v={dims.map((d, i) => d * f[i]) as Vec3} step={0.5} set={(i, x) => set(i, x / dims[i])} onEnter={enter} />
       </Field>
@@ -137,6 +152,11 @@ function Scale({ stats, busy, run, view }: ToolProps) {
         ))}
       </select>
       <Apply disabled={idle} onClick={() => go(f)} />
+      {original && (
+        <SmallBtn disabled={busy} onClick={original}>
+          {t.backSize}
+        </SmallBtn>
+      )}
     </>
   );
 }
@@ -164,13 +184,16 @@ function Cut({ stats, busy, run, view, cutAt, target, done }: ToolProps) {
   const range = (f: (a: number, b: number) => number) => [0, 1, 2].reduce((s, i) => s + f(n[i] * bb.min[i], n[i] * bb.max[i]), 0);
   const [lo, hi] = [range(Math.min), range(Math.max)];
   const axis = n.findIndex((x) => x > 0.99999);
+  // düzlemin açılıştaki yeri
+  const [start] = useState(plane);
+  const back = useReset(t.optPosition, Math.abs(d - start.d) > 1e-4 || n.some((x, i) => Math.abs(x - start.n[i]) > 1e-5), false, () => setPlane(start));
   const conn = useConnectors({ stats, target, view, n, d, room: Math.min(d - lo, hi - d), from: from?.connectors });
   return (
     <>
       <Field label={t.optAxis}>
         <Seg value={axis < 0 ? null : axis} options={AXES.map((a, i) => ({ v: i, label: a }))} onChange={(a) => setPlane({ n: setAt(ZERO, a, 1), d: at[a] })} />
       </Field>
-      <Field label={t.optPosition}>
+      <Field label={<>{t.optPosition}{back}</>}>
         <input
           type="range"
           aria-label={t.optPosition}
@@ -186,6 +209,8 @@ function Cut({ stats, busy, run, view, cutAt, target, done }: ToolProps) {
       <Field label={t.optKeep}>
         <Seg
           value={keep}
+          def="both"
+          label={t.optKeep}
           options={[
             { v: "below", label: t.keepBelow },
             { v: "above", label: t.keepAbove },
@@ -303,6 +328,8 @@ function useConnectors({ stats, target, view, n, d, room, from }: { from?: Conne
       <Field label={t.optConnector}>
         <Seg
           value={on ? c.kind : "none"}
+          def="none"
+          label={t.optConnector}
           options={kinds}
           onChange={(k) => {
             setOn(k !== "none");
@@ -451,15 +478,19 @@ function Drill({ busy, run, view, toolHit }: ToolProps) {
   const [mode, setMode] = useState<"through" | "wall" | "blind">(!from || !from.depth ? "through" : from.depth < 0 ? "wall" : "blind");
   const [depth, setDepth] = useState(from && from.depth > 0 ? from.depth : 5);
   const [sides, setSides] = useState(from?.sides ?? 0);
+  const [threaded, setThreaded] = useState(!!from?.thread);
+  const [screw, setScrew] = useState(from?.thread ? from.diameter : 6);
+  const [gap, setGap] = useState(from?.thread?.gap ?? THREAD_GAP);
+  const pitch = THREADS.find((x) => x[0] === screw)?.[1] ?? 1;
   const [at, setAt] = useState<Hit | null>(() => (from ? { face: 0, point: new THREE.Vector3(...from.point), normal: new THREE.Vector3(...from.normal) } : toolHit));
   const drill = async (h: Hit) => {
-    if (await run({ op: "drill", point: h.point.toArray(), normal: h.normal.toArray(), diameter: dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides })) setAt(null);
+    if (await run({ op: "drill", point: h.point.toArray(), normal: h.normal.toArray(), diameter: threaded ? screw : dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides: threaded ? 0 : sides, ...(threaded && { thread: { pitch, gap } }) })) setAt(null);
   };
   const latest = useLatest(drill);
   useEffect(() => {
     view()?.setInteraction({
       kind: "pick",
-      ring: dia / 2,
+      ring: (threaded ? screw : dia) / 2,
       onPick: (h) => {
         // ölçü değişirse aynı yerde yeniden önizlenebilsin
         setAt(h);
@@ -467,31 +498,50 @@ function Drill({ busy, run, view, toolHit }: ToolProps) {
       },
     });
     return () => view()?.setInteraction(null);
-  }, [dia, view, latest]);
+  }, [dia, threaded, screw, view, latest]);
   return (
     <>
-      <Seg
-        value={sides}
-        options={[
-          { v: 0, label: t.shapeCircle },
-          { v: 4, label: t.shapeSquare },
-          { v: 6, label: t.shapeHex },
-        ]}
-        onChange={setSides}
-      />
-      <Field label={t.optDiameter}>
-        <Num label={t.optDiameter} value={dia} def={5} step={0.5} onChange={(v) => setDia(Math.max(0.2, v))} />
-        <select aria-label={t.optScrewHole} className={SELECT} value={Object.keys(CLEARANCE).find((k) => CLEARANCE[k] === dia) ?? ""} onChange={(e) => setDia(CLEARANCE[e.target.value])}>
-          <option value="" disabled>
-            {t.optScrewHole}
-          </option>
-          {Object.keys(CLEARANCE).map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
-      </Field>
+      <Check label={t.drThread} value={threaded} def={false} onChange={setThreaded} />
+      {threaded ? (
+        <>
+          <Field label={t.drScrew}>
+            <select aria-label={t.drScrew} className={SELECT} value={screw} onChange={(e) => setScrew(+e.target.value)}>
+              {THREADS.map(([d, p]) => (
+                <option key={d} value={d}>{`M${d} × ${p}`}</option>
+              ))}
+            </select>
+          </Field>
+          <Slider label={t.drGap} value={gap} def={THREAD_GAP} onChange={setGap} min={0} max={0.8} step={0.05} unit=" mm" nudge={0.05} />
+          <Hint>{screw < 6 ? t.drSmall : t.drThreadTip}</Hint>
+        </>
+      ) : (
+        <>
+          <Seg
+            value={sides}
+            def={0}
+            options={[
+              { v: 0, label: t.shapeCircle },
+              { v: 4, label: t.shapeSquare },
+              { v: 6, label: t.shapeHex },
+            ]}
+            onChange={setSides}
+          />
+          <Field label={t.optDiameter}>
+            <Num label={t.optDiameter} value={dia} def={5} step={0.5} onChange={(v) => setDia(Math.max(0.2, v))} />
+            <select aria-label={t.optScrewHole} className={SELECT} value={Object.keys(CLEARANCE).find((k) => CLEARANCE[k] === dia) ?? ""} onChange={(e) => setDia(CLEARANCE[e.target.value])}>
+              <option value="" disabled>
+                {t.optScrewHole}
+              </option>
+              {Object.keys(CLEARANCE).map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </Field>
+        </>
+      )}
       <Seg
         value={mode}
+        def="through"
         options={[
           { v: "through", label: t.optThrough },
           { v: "wall", label: t.optFirstWall },
@@ -648,6 +698,7 @@ function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
     <>
       <Seg
         value={fill ? 1 : 0}
+        def={0}
         options={[
           { v: 0, label: t.joinMove },
           { v: 1, label: t.joinFill },
@@ -656,6 +707,7 @@ function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
       />
       <Seg
         value={round ? 1 : 0}
+        def={0}
         options={[
           { v: 0, label: t.joinWhole },
           { v: 1, label: t.joinRound },
@@ -804,7 +856,7 @@ function Sculpt({ stats, run, view, only }: ToolProps & { only?: SculptBrush }) 
   ];
   return (
     <>
-      {!only && <Seg value={brush} options={brushes} onChange={setBrush} />}
+      {!only && <Seg value={brush} def="raise" options={brushes} onChange={setBrush} />}
       <Slider label={t.optRadius} value={radius} def={+(diag / 14).toFixed(1) || 1} onChange={setRadius} min={min} max={max} step={0.1} />
       {brush !== "grab" && <Slider label={t.optStrength} value={strength} def={0.4} onChange={setStrength} min={0.05} max={1} step={0.05} />}
       <Hint>{only ? t.hintSmoothBrush : t.hintSculpt}</Hint>
@@ -834,7 +886,7 @@ function Clay({ stats, run, view }: ToolProps) {
   ];
   return (
     <>
-      <Seg value={mode} options={modes} onChange={setMode} />
+      <Seg value={mode} def="bend" options={modes} onChange={setMode} />
       <Slider label={t.clayReach} value={radius} def={+(diag / 4).toFixed(1) || 1} onChange={setRadius} min={min} max={max} step={0.1} />
       <Check label={t.clayLinked} value={linked} onChange={setLinked} def={true} />
       <Hint>{{ bend: t.hintClayBend, pull: t.hintClayPull, inflate: t.hintClayInflate, twist: t.hintClayTwist }[mode]}</Hint>
@@ -939,7 +991,7 @@ function LayFlat({ stats, target, run, view }: ToolProps) {
     return () => view()?.setInteraction(null);
   }, [list, view, latest]);
   if (error) return <span className="text-[12px] text-bad">{error}</span>;
-  return <Hint>{!list ? t.working : list.length ? t.hintLayFlat : t.hintNoRest}</Hint>;
+  return list ? <Hint>{list.length ? t.hintLayFlat : t.hintNoRest}</Hint> : <Waiting text={t.waitRest} />;
 }
 
 /** Tıklanan parçayı boyar */
@@ -1107,6 +1159,10 @@ function Options({ id, ...p }: ToolProps & { id: string }) {
       return <FillRegion {...p} />;
     case "paint":
       return <Paint {...p} />;
+    case "autoOrient":
+      return <AutoOrient {...p} />;
+    case "support":
+      return <SupportTool {...p} />;
     case "layFlat":
       return <LayFlat {...p} />;
     case "fillShell":

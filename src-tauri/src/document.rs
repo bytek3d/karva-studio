@@ -130,7 +130,18 @@ pub struct AppState {
     doc: Arc<Mutex<Document>>,
     /// süren durdurulabilir işler
     jobs: Arc<Mutex<Vec<cancel::Job>>>,
+    /// arayüzün parça parça çektiği ağ verisi: (numara, veri)
+    outbox: Arc<Mutex<Outbox>>,
 }
+
+#[derive(Default)]
+struct Outbox {
+    last: u32,
+    held: Vec<(u32, Arc<Vec<u8>>)>,
+}
+
+/// Tek yanıtta giden en büyük parça. Daha büyüğü pencereyi aktarım boyunca dondurur
+const PIECE: usize = 8 << 20;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,7 +169,7 @@ pub struct PreviewResult {
 
 impl AppState {
     pub fn new(launch_file: Option<String>) -> Self {
-        Self { launch_file, doc: Arc::default(), jobs: Arc::default() }
+        Self { launch_file, doc: Arc::default(), jobs: Arc::default(), outbox: Arc::default() }
     }
 
     fn lock(&self) -> MutexGuard<'_, Document> {
@@ -191,6 +202,50 @@ impl AppState {
         };
         job.finish();
         r
+    }
+
+    /// Süren işin ilerlemesi (0..1); iş yoksa ya da bildirmiyorsa 0
+    pub fn progress(&self) -> f32 {
+        let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.iter().rev().find(|j| j.running()).map_or(0.0, cancel::Job::progress)
+    }
+
+    /// Büyük veriyi bekletir ve numarasıyla boyunu döner; küçükse verinin kendisini.
+    /// Düzen: [numara u32][boy u32] + (numara 0 ise veri)
+    pub fn send(&self, data: Vec<u8>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8);
+        if data.len() <= PIECE {
+            out.extend(0u32.to_le_bytes());
+            out.extend((data.len() as u32).to_le_bytes());
+            out.extend(data);
+            return out;
+        }
+        let mut b = self.outbox.lock().unwrap_or_else(|e| e.into_inner());
+        b.last = b.last.wrapping_add(1).max(1);
+        // yarım kalan eski aktarımlar birikmesin
+        if b.held.len() > 2 {
+            b.held.remove(0);
+        }
+        let id = b.last;
+        out.extend(id.to_le_bytes());
+        out.extend((data.len() as u32).to_le_bytes());
+        b.held.push((id, Arc::new(data)));
+        out
+    }
+
+    /// `send` ile bekletilen verinin `at`ten başlayan parçası; sonuncusu alınınca veri bırakılır
+    pub fn piece(&self, id: u32, at: usize) -> Result<Vec<u8>, String> {
+        let data = {
+            let mut b = self.outbox.lock().unwrap_or_else(|e| e.into_inner());
+            let i = b.held.iter().position(|x| x.0 == id).ok_or("cancelled")?;
+            if at + PIECE >= b.held[i].1.len() { b.held.remove(i).1 } else { b.held[i].1.clone() }
+        };
+        Ok(data.get(at..(at + PIECE).min(data.len())).ok_or("cancelled")?.to_vec())
+    }
+
+    /// Büyük dosyanın kaba görünümü (`mesh_buffer` düzeninde); gerek yoksa boş
+    pub fn quick_look(path: &std::path::Path) -> Vec<u8> {
+        io::quick::look(path).map_or(Vec::new(), |m| pack(&[Object::new(String::new(), m)]))
     }
 
     /// Süren işleri durdurur
@@ -526,6 +581,34 @@ impl AppState {
         Ok(self.objects()?.iter().enumerate().filter(|(i, o)| target.is_none_or(|t| t == *i) && !o.mesh.is_cloud()).flat_map(|(_, o)| mesh_core::ops::rests::rests(&o.mesh)).collect())
     }
 
+    /// Her amaca en uygun baskı duruşu; hedef tek model olmalı
+    pub fn orient_plan(&self, target: Option<usize>) -> Result<Vec<(mesh_core::ops::orient::Goal, mesh_core::ops::orient::Pose)>, String> {
+        let objs = self.objects()?;
+        let i = target.or((objs.len() == 1).then_some(0));
+        Ok(i.and_then(|i| objs.get(i)).map_or(Vec::new(), |o| objects::poses(&o.mesh).to_vec()))
+    }
+
+    /// Destek önizlemesi. Düzen: [temas u32][yetişilemeyen u32][alan f32][hacim f32] + noktalar f32 x3 + üçgenler f32 x9
+    pub fn support_preview(&self, o: &mesh_core::ops::support::Support, target: Option<usize>) -> Result<Vec<u8>, String> {
+        let made = objects::supports(&self.objects()?, o, target, false)?;
+        let count = |f: fn(&mesh_core::ops::support::Built) -> usize| made.iter().map(|x| f(&x.1)).sum::<usize>() as u32;
+        let (mut area, mut volume) = (0.0, 0.0);
+        for (_, b) in &made {
+            let s = mesh_core::stats::compute(&b.mesh);
+            area += s.area as f32;
+            volume += s.volume as f32;
+        }
+        let mut out: Vec<u8> = Vec::new();
+        out.extend(count(|b| b.points.len()).to_le_bytes());
+        out.extend(count(|b| b.missed.len()).to_le_bytes());
+        out.extend(area.to_le_bytes());
+        out.extend(volume.to_le_bytes());
+        let points = made.iter().flat_map(|x| &x.1.points).chain(made.iter().flat_map(|x| &x.1.missed)).copied();
+        let tris = made.iter().flat_map(|x| (0..x.1.mesh.faces.len()).flat_map(|f| x.1.mesh.tri(f)));
+        out.extend(points.chain(tris).flatten().flat_map(f32::to_le_bytes));
+        Ok(out)
+    }
+
     /// Yüz başına et kalınlığı (mm), birleşik ağın sırasıyla
     pub fn thickness(&self) -> Result<Vec<f32>, String> {
         Ok(self.objects()?.iter().flat_map(|o| mesh_core::topo::sound_thickness(&o.mesh)).collect())
@@ -632,6 +715,23 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples").join(n)
     }
 
+    /// Büyük veri parçalanıp birleşince aynı kalır, sonunda bellekte durmaz
+    #[test]
+    fn big_buffers_travel_in_pieces() {
+        let st = AppState::new(None);
+        let head = |b: &[u8]| [0, 4].map(|i| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()));
+        let small = st.send(vec![7; 100]);
+        assert_eq!((head(&small), small.len()), ([0, 100], 108));
+        let data: Vec<u8> = (0..PIECE * 2 + 5).map(|i| (i * 31 % 251) as u8).collect();
+        let [id, n] = head(&st.send(data.clone()));
+        let mut got = Vec::new();
+        while got.len() < n as usize {
+            got.extend(st.piece(id, got.len()).unwrap());
+        }
+        assert!(got == data);
+        assert!(st.piece(id, 0).is_err() && st.outbox.lock().unwrap().held.is_empty());
+    }
+
     #[test]
     fn slicer_file_choice() {
         let (stl, ply) = (sample("kutu.stl"), sample("torus_renkli.ply"));
@@ -655,6 +755,29 @@ mod tests {
         let m = mesh_core::io::load(&p).unwrap();
         assert!(m.colors.is_some());
         assert_eq!(m.faces.len(), 11520);
+    }
+
+    /// Uzun işlemlerde ilerleme zamana ne kadar uyuyor: PACE_FILE, PACE_OPS (satır başına bir işlem, JSON)
+    #[test]
+    #[ignore]
+    fn pace() {
+        let st = AppState::new(None);
+        let t = std::time::Instant::now();
+        st.open(std::env::var("PACE_FILE").unwrap().into()).unwrap();
+        println!("açma {:.2} sn", t.elapsed().as_secs_f32());
+        for l in std::env::var("PACE_OPS").unwrap().lines().filter(|l| !l.trim().is_empty()) {
+            let op: crate::edit::EditOp = serde_json::from_str(l).unwrap();
+            let (s2, t) = (st.clone(), std::time::Instant::now());
+            let h = std::thread::spawn(move || s2.cancellable(move |s| s.preview(&op, None)).map(|_| ()));
+            let mut seen = vec![];
+            while !h.is_finished() {
+                seen.push((t.elapsed().as_secs_f32(), st.progress()));
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let all = t.elapsed().as_secs_f32();
+            let at: Vec<String> = (1..10).map(|i| format!("{:.0}", 100.0 * seen.iter().rev().find(|x| x.0 <= all * i as f32 / 10.0).map_or(0.0, |x| x.1))).collect();
+            println!("{all:6.2} sn  [{}]  {} {}", at.join(" "), &l[..l.len().min(70)], h.join().unwrap().err().unwrap_or_default());
+        }
     }
 
     #[test]

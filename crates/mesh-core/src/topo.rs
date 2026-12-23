@@ -85,9 +85,11 @@ impl VertFaces {
 /// Yüzeyde en yakın nokta araması için kutu ağacı
 pub struct Surface {
     tris: Vec<[[f32; 3]; 3]>,
-    /// (en küçük, en büyük, baş, son, sağ çocuk; 0 = yaprak). Sol çocuk hemen arkadadır.
-    nodes: Vec<([f32; 3], [f32; 3], u32, u32, u32)>,
+    nodes: Vec<Node>,
 }
+
+/// (en küçük, en büyük, baş, son, sağ çocuk; 0 = yaprak). Sol çocuk hemen arkadadır.
+type Node = ([f32; 3], [f32; 3], u32, u32, u32);
 
 impl Surface {
     pub fn new(m: &Mesh) -> Self {
@@ -104,36 +106,63 @@ impl Surface {
     }
 
     pub(crate) fn of(tris: Vec<[[f32; 3]; 3]>) -> Self {
-        let n = tris.len();
-        let mut s = Self { tris, nodes: Vec::new() };
-        s.build(0, n);
-        s
+        let mut tris = tris;
+        let nodes = Self::build(&mut tris, 0);
+        Self { tris, nodes }
     }
 
-    fn build(&mut self, a: usize, b: usize) {
+    /// `tris`in ağacı; `a`: dilimin bütün içindeki yeri. Düğüm numaraları dilime göredir
+    fn build(tris: &mut [[[f32; 3]; 3]], a: usize) -> Vec<Node> {
+        let mut out = Vec::with_capacity(tris.len() / 4 + 1);
+        Self::grow(tris, a, &mut out);
+        out
+    }
+
+    fn grow(tris: &mut [[[f32; 3]; 3]], a: usize, out: &mut Vec<Node>) {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in self.tris[a..b].iter().flatten() {
+        for p in tris.iter().flatten() {
             for k in 0..3 {
                 lo[k] = lo[k].min(p[k]);
                 hi[k] = hi[k].max(p[k]);
             }
         }
-        let me = self.nodes.len();
-        self.nodes.push((lo, hi, a as u32, b as u32, 0));
-        if b - a <= 8 {
+        let me = out.len();
+        let n = tris.len();
+        out.push((lo, hi, a as u32, (a + n) as u32, 0));
+        if n <= 8 {
             return;
         }
         let k = (0..3).max_by(|&x, &y| (hi[x] - lo[x]).total_cmp(&(hi[y] - lo[y]))).unwrap();
-        let mid = (a + b) / 2;
-        self.tris[a..b].select_nth_unstable_by(mid - a, |p, q| (p[0][k] + p[1][k] + p[2][k]).total_cmp(&(q[0][k] + q[1][k] + q[2][k])));
-        self.build(a, mid);
-        self.nodes[me].4 = self.nodes.len() as u32;
-        self.build(mid, b);
+        let mid = (2 * a + n) / 2 - a;
+        tris.select_nth_unstable_by(mid, |p, q| (p[0][k] + p[1][k] + p[2][k]).total_cmp(&(q[0][k] + q[1][k] + q[2][k])));
+        let (l, r) = tris.split_at_mut(mid);
+        if n < 50_000 {
+            Self::grow(l, a, out);
+            out[me].4 = out.len() as u32;
+            return Self::grow(r, a + mid, out);
+        }
+        // iki yarı ayrı çekirdeklerde; sonuç tek çekirdektekiyle aynıdır
+        let (l, r) = rayon::join(|| Self::build(l, a), || Self::build(r, a + mid));
+        for (part, right) in [(l, false), (r, true)] {
+            let base = out.len() as u32;
+            if right {
+                out[me].4 = base;
+            }
+            out.extend(part.into_iter().map(|mut x| {
+                x.4 += if x.4 > 0 { base } else { 0 };
+                x
+            }));
+        }
     }
 
     /// `p`den `dir` yönüne giden ışının gövdeden çıktığı yere uzaklığı (yalnız ışınla aynı yöne bakan yüzler); yoksa sonsuz
     pub fn exit(&self, p: [f32; 3], dir: [f32; 3]) -> f32 {
         self.shoot(p, dir, 1.0).0
+    }
+
+    /// `p`den `dir` yönüne giden ışının gövdeye girdiği ilk yere uzaklık; yoksa sonsuz
+    pub fn enter(&self, p: [f32; 3], dir: [f32; 3]) -> f32 {
+        self.shoot(p, dir, -1.0).0
     }
 
     /// `p`den içeri (`-n`) ya da dışarı (`n`) bakınca karşıda duran yüzeye uzaklık. Eğik yüzey (kama ucu, köşe) karşı sayılmaz: sonsuz

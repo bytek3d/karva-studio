@@ -46,10 +46,12 @@ pub fn mend(m: &Mesh, faces: &[u32], way: &Way) -> Result<(Mesh, Used), String> 
     if *way == Way::Around {
         return around(m, faces);
     }
+    let p = crate::cancel::Meter::new();
     let mut body = m.clone();
     if !stats::compute(&body).watertight {
-        repair::auto_repair(&mut body);
+        p.span(0.0, 0.2, || repair::auto_repair(&mut body));
     }
+    p.at(0.2);
     if (0..body.faces.len()).map(|f| stats::signed_volume(body.tri(f))).sum::<f64>() < 0.0 {
         repair::flip_all(&mut body);
     }
@@ -60,12 +62,13 @@ pub fn mend(m: &Mesh, faces: &[u32], way: &Way) -> Result<(Mesh, Used), String> 
             if let Ok(x) = mirror(&body, &hurt) {
                 return Ok((x, Used::Mirror));
             }
-            crate::cancel::check();
+            p.at(0.6);
             if let Some(t) = planes(m, faces, &hurt) {
                 if let Ok(x) = fuse(&body, &t, &hurt, true) {
                     return Ok((x, Used::Planes));
                 }
             }
+            p.at(0.8);
             around(m, faces)
         }
     }

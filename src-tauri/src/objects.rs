@@ -1,11 +1,11 @@
 //! Tabladaki modeller. İşlem seçili modele, seçim yoksa hepsine uygulanır; yüz numaraları birleşik ağa göredir.
 
 use crate::edit::{self, EditOp, OpReport, PartMode, RegionAction};
-use mesh_core::ops::{append, arrange, boolean, join, cut::Keep, heal, repair};
+use mesh_core::ops::{append, arrange, boolean, join, cut::Keep, heal, orient, repair, support};
 use mesh_core::stats::{self, MeshStats};
 use mesh_core::Mesh;
 use serde::Serialize;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 /// Değişmeyen modeller geri al geçmişiyle paylaşılır
 #[derive(Clone)]
@@ -44,7 +44,7 @@ impl Object {
         let rigid = self.stats.watertight
             && matches!(
                 op,
-                EditOp::Move { .. } | EditOp::Rotate { .. } | EditOp::Mirror { .. } | EditOp::DropToPlate | EditOp::Center | EditOp::Place | EditOp::LayFlatFace { .. } | EditOp::LayDir { .. } | EditOp::AutoOrient
+                EditOp::Move { .. } | EditOp::Rotate { .. } | EditOp::Mirror { .. } | EditOp::DropToPlate | EditOp::Center | EditOp::Place | EditOp::LayFlatFace { .. } | EditOp::LayDir { .. } | EditOp::AutoOrient { .. }
             );
         if !(paint || rigid) || mesh.faces.len() != self.mesh.faces.len() || mesh.vertices.len() != self.mesh.vertices.len() {
             return self.set(mesh);
@@ -149,6 +149,67 @@ fn copy_name(objs: &[Object], name: &str) -> String {
     (2..).map(|k| numbered(base, k)).find(|n| objs.iter().all(|o| o.name != *n)).unwrap()
 }
 
+/// Son önizlenen modellerin hazır ızgaraları: ayar değiştikçe baştan hesaplanmasın
+static READY: Mutex<Vec<(Weak<Mesh>, Arc<support::Prepared>)>> = Mutex::new(Vec::new());
+
+type Plan = Vec<(orient::Goal, orient::Pose)>;
+/// Son hesaplanan duruşlar: karta basınca ya da uygulayınca aynı modelde baştan aranmasın
+static PLANS: Mutex<Vec<(Weak<Mesh>, Arc<Plan>)>> = Mutex::new(Vec::new());
+
+pub fn poses(m: &Arc<Mesh>) -> Arc<Plan> {
+    let me = Arc::downgrade(m);
+    let keep = || {
+        let mut l = PLANS.lock().unwrap_or_else(|e| e.into_inner());
+        l.retain(|x| x.0.strong_count() > 0);
+        l
+    };
+    if let Some(x) = keep().iter().find(|x| x.0.ptr_eq(&me)) {
+        return x.1.clone();
+    }
+    // hesap sürerken kilit tutulmaz: durdurulan iş sıradakini bekletmesin
+    let p = Arc::new(orient::plan(m));
+    keep().push((me, p.clone()));
+    p
+}
+
+pub fn forget_supports() {
+    READY.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+fn prepared(m: &Arc<Mesh>) -> Arc<support::Prepared> {
+    let mut l = READY.lock().unwrap_or_else(|e| e.into_inner());
+    l.retain(|x| x.0.strong_count() > 0);
+    let me = Arc::downgrade(m);
+    if let Some(x) = l.iter().find(|x| x.0.ptr_eq(&me)) {
+        return x.1.clone();
+    }
+    let p = Arc::new(support::Prepared::new(m));
+    l.push((me, p.clone()));
+    p
+}
+
+/// Ayrı duran desteğin adı bunlarla biter (arayüzün iki dili); "hepsi" denince ona destek örülmez
+const LABELS: [&str; 2] = [" - Destek", " - Support"];
+
+/// Destekler, model model
+pub fn supports(objs: &[Object], o: &support::Support, target: Option<usize>, join: bool) -> Result<Vec<(usize, support::Built)>, String> {
+    let on: Vec<usize> = (0..objs.len()).filter(|&i| target.map_or(!LABELS.iter().any(|l| objs[i].name.ends_with(l)), |t| t == i) && !objs[i].mesh.is_cloud()).collect();
+    // elle seçilen noktalar en yakın modelin
+    let own = |l: &[[f32; 3]], i: usize| -> Vec<[f32; 3]> { l.iter().copied().filter(|&p| on.len() < 2 || nearest(objs, p) == i).collect() };
+    let mut out = Vec::new();
+    let p = mesh_core::cancel::Meter::new();
+    for (k, &i) in on.iter().enumerate() {
+        let (from, to) = (k as f32 / on.len() as f32, (k + 1) as f32 / on.len() as f32);
+        let mine = support::Support { add: own(&o.add, i), skip: own(&o.skip, i), ..o.clone() };
+        if mine.auto || !mine.add.is_empty() || !mine.paint.is_empty() {
+            let mid = from + (to - from) * 0.6;
+            let ready = p.span(from, mid, || prepared(&objs[i].mesh));
+            out.push((i, p.span(mid, to, || support::build(&ready, &mine, join))?));
+        }
+    }
+    Ok(out)
+}
+
 /// Dönen: rapor ve işlemden sonra seçili olacak model
 pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Result<(OpReport, Option<usize>), String> {
     let n = objs.len();
@@ -159,7 +220,12 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
     let need = || pick.ok_or("Önce bir model seçin");
     let one = |objs: &mut Vec<Object>, i: usize, op: &EditOp| -> Result<OpReport, String> {
         let mut m = (*objs[i].mesh).clone();
-        let r = edit::apply(&mut m, op)?;
+        let r = if let EditOp::AutoOrient { goal: Some(g) } = op {
+            orient::turn(&mut m, &poses(&objs[i].mesh), *g);
+            OpReport::default()
+        } else {
+            edit::apply(&mut m, op)?
+        };
         objs[i].update(m, op);
         Ok(r)
     };
@@ -372,6 +438,30 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             }
             OpReport { rebuilt, ..Default::default() }
         }
+        EditOp::Support { options } => {
+            let made = supports(objs, options, target, true);
+            forget_supports();
+            let mut count = 0;
+            for (i, b) in made? {
+                if b.mesh.faces.is_empty() {
+                    continue;
+                }
+                count += b.points.len();
+                if let Some(name) = &options.separate {
+                    let name = format!("{} - {name}", objs[i].name);
+                    let name = if objs.iter().any(|o| o.name == name) { copy_name(objs, &name) } else { name };
+                    objs.push(Object::new(name, b.mesh));
+                    continue;
+                }
+                let mut m = (*objs[i].mesh).clone();
+                append(&mut m, &b.mesh);
+                objs[i].set(m);
+            }
+            if count == 0 {
+                return Err("Destek konacak yer bulunamadı".into());
+            }
+            OpReport { count: Some(count), ..Default::default() }
+        }
         EditOp::Region { ranges, .. } if ranges.is_empty() => return Err("Önce bir alan seçin".into()),
         EditOp::Region { ranges, .. } | EditOp::Texture { ranges, .. } if !ranges.is_empty() => {
             // seçim birden çok modele yayılabilir
@@ -494,9 +584,14 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             let list = pick.map_or(0..n, |i| i..i + 1);
             let before = total(&objs[list.clone()]).map_or(0.0, |s| s.volume);
             let mut sum = OpReport::default();
+            // her model yüz sayısı kadar pay alır
+            let p = mesh_core::cancel::Meter::new();
+            let all = objs[list.clone()].iter().map(|o| o.mesh.faces.len()).sum::<usize>().max(1) as f32;
+            let mut done = 0;
             for i in list.clone() {
-                mesh_core::cancel::check();
-                let r = one(objs, i, op).map_err(|e| if list.len() > 1 { format!("{}: {e}", objs[i].name) } else { e })?;
+                let from = done as f32 / all;
+                done += objs[i].mesh.faces.len();
+                let r = p.span(from, done as f32 / all, || one(objs, i, op)).map_err(|e| if list.len() > 1 { format!("{}: {e}", objs[i].name) } else { e })?;
                 sum.add(r);
             }
             if matches!(op, EditOp::Hollow { .. }) {
@@ -532,6 +627,43 @@ mod tests {
             drawing: false,
             place: at.map(|p| edit::PartPlace { point: p, rot: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], base: p, turn: None }),
         }
+    }
+
+    /// Eski proje kayıtları açılır; destek yalnız seçili ya da noktaya yakın modele eklenir
+    #[test]
+    fn supports_go_to_the_right_model() {
+        let old = |s: &str| serde_json::from_str::<EditOp>(s).unwrap();
+        assert!(matches!(old(r#"{"op":"autoOrient"}"#), EditOp::AutoOrient { goal: None }));
+        assert!(matches!(old(r#"{"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":5,"depth":0,"sides":0}"#), EditOp::Drill { thread: None, .. }));
+        let table = |x: f32| {
+            let mut t = mesh_core::ops::shapes::make(mesh_core::ops::shapes::Shape::Box, [30., 30., 4.], 4).unwrap();
+            t.translate([x, 0., 20.]);
+            let mut leg = mesh_core::ops::shapes::make(mesh_core::ops::shapes::Shape::Box, [8., 8., 21.], 4).unwrap();
+            leg.translate([x, 0., 0.]);
+            Object::new(format!("masa {x}"), boolean::boolean(&t, &leg, boolean::Kind::Union).unwrap())
+        };
+        let run = |target: Option<usize>, extra: &str| {
+            let mut o = vec![table(0.), table(60.)];
+            let before = o[0].stats.volume;
+            let op = old(&format!(r#"{{"op":"support","options":{{"kind":"tree","angle":40,"spacing":5,"tip":0.8,"width":2,"gap":0.2{extra}}}}}"#));
+            // kaydedilip açılınca aynı
+            let op = old(&serde_json::to_string(&op).unwrap());
+            let r = apply(&mut o, &op, target).unwrap().0;
+            assert!(o.iter().all(|x| x.stats.watertight));
+            (r.count.unwrap(), o.iter().map(|x| x.stats.volume > before + 1.).collect::<Vec<_>>())
+        };
+        let (all, both) = run(None, "");
+        assert_eq!(both, [true, true]);
+        let (one, right) = run(Some(1), "");
+        assert_eq!((right, one * 2), (vec![false, true], all));
+        assert_eq!(run(None, r#","auto":false,"add":[[70,0,20]]"#), (1, vec![false, true]));
+        // ayrı model: asıl model değişmez, destek adıyla yanına gelir
+        let mut o = vec![table(0.), table(60.)];
+        let was = o[1].stats.volume;
+        let op = old(r#"{"op":"support","options":{"kind":"tree","angle":40,"spacing":5,"tip":0.8,"width":2,"gap":0.2,"separate":"Destek"}}"#);
+        assert_eq!(apply(&mut o, &op, Some(1)).unwrap().0.count, Some(one));
+        assert_eq!((o.len(), o[1].stats.volume, o[2].name.as_str()), (3, was, "masa 60 - Destek"));
+        assert!(o[2].stats.watertight && o[2].stats.aabb.min[0] > 40.);
     }
 
     #[test]

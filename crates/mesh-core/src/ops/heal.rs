@@ -184,11 +184,20 @@ fn film(m: &Mesh, lp: &[u32], on: &Surface) -> Patch {
 /// Döngüleri (yeni yüzlerin yönünde) kenarı izleyen en küçük yüzeyle kapatır
 pub(crate) fn film_over(m: &mut Mesh, lps: &[(Vec<u32>, Rgba)]) {
     let on = Surface::new(m);
+    let meter = crate::cancel::Meter::new();
+    // uzun kenar kısadan çok daha uzun sürer
+    let work = |l: usize| (l.min(2400) as f32).powi(3).max(1.0);
+    let whole: f32 = lps.iter().map(|x| work(x.0.len())).sum();
+    let mut done = 0.0;
     let made = lps
         .iter()
         // aynı köşeden iki kez geçen döngü orada bölünür
         .flat_map(|(l, c)| loops(&(0..l.len()).map(|i| (l[i], l[(i + 1) % l.len()])).collect::<Vec<_>>()).into_iter().map(move |l| (l, *c)))
-        .map(|(l, c)| (film(m, &l, &on), c))
+        .map(|(l, c)| {
+            let from = done;
+            done = (done + work(l.len()) / whole).min(1.0);
+            (meter.span(from, done, || film(m, &l, &on)), c)
+        })
         .collect();
     let (from, old) = (m.faces.len(), m.vertices.len());
     add_patches(m, made);
@@ -620,13 +629,14 @@ pub fn find_defects(m: &Mesh, angle: f32) -> Vec<Vec<u32>> {
 /// Bulunan bütün bozuk yerleri onarır; onarımdan sonra kalan olursa bir kez daha bakar. Dönen: onarılan yer
 pub fn heal_all(m: &mut Mesh, angle: f32) -> Result<usize, String> {
     let mut sum = 0;
-    for _ in 0..2 {
-        crate::cancel::check();
+    let p = crate::cancel::Meter::new();
+    for i in 0..2 {
+        p.at(0.5 * i as f32);
         let d = find_defects(m, angle);
         if d.is_empty() {
             break;
         }
-        crate::cancel::check();
+        p.at(0.5 * i as f32 + 0.2);
         sum += heal(m, &d.concat())?;
     }
     Ok(sum)

@@ -466,7 +466,10 @@ pub(crate) fn remesh_tracked(m: &mut Mesh, edge: f32, sel: &[u32], rounds: usize
     }
     w.dir = dir;
     let (max, min) = (edge * 4.0 / 3.0, edge * 0.8);
-    for _ in 0..rounds {
+    let meter = crate::cancel::Meter::new();
+    for r in 0..rounds {
+        // ilk turda bölünecek kenar çoktur
+        meter.at((r as f32 / rounds as f32).sqrt());
         w.refresh(limit);
         for _ in 0..40 {
             crate::cancel::check();

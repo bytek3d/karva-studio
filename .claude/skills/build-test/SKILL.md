@@ -35,3 +35,5 @@ Kurallar:
 1. Sürümü `Cargo.toml` (workspace) ve `package.json`'da birlikte artır, commit et, `main`e al; CI üç platformda yeşil olmalı.
 2. `git tag v<sürüm> && git push origin v<sürüm>` → `.github/workflows/ci.yml` paketleri derler, Release'i taslaksız yayımlar.
 3. Uygulama `releases/latest`e bakar: etiket `v1.2.3` biçiminde olmalı; ön sürüm ve taslak görünmez, depo gizliyken 404.
+4. İmza: CI `src-tauri/tauri.release.conf.json` ile paketler, anahtar Secrets `TAURI_SIGNING_PRIVATE_KEY`. Gizli anahtar yapımcıdadır, depoya girmez. `scripts/latest-json.mjs` dosya adlarını düzeltir ve `latest.json`u yazar; paket adı değişirse `KINDS` de değişir.
+5. Güncellemeyi yerelde deneme: `TAURI_CONFIG='{"plugins":{"updater":{"endpoints":["http://127.0.0.1:8899/latest.json"],"dangerousInsecureTransportProtocol":true}}}'` ile derle, exe'nin yanına boş `uninstall.exe` koy, `localStorage` `updateSeen`e yeni etiket yaz. Sahte kurulum programı `npx tauri signer sign -f` ile imzalanır. Bu exe'yi kullanıcıya verme.

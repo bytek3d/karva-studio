@@ -21,6 +21,7 @@ pub fn close_ends(m: &mut Mesh, wall: f32) -> Result<usize, String> {
         return Ok(0);
     }
     let own = m.faces.len();
+    let p = crate::cancel::Meter::new();
     let mut body = m.clone();
     repair::fill_holes(&mut body, 100_000);
     repair::fix_orientation(&mut body);
@@ -28,7 +29,7 @@ pub fn close_ends(m: &mut Mesh, wall: f32) -> Result<usize, String> {
     if !s.watertight {
         return Err("Uçlar kapatılamadı: yüzeyde düğümlü ya da kopuk kenarlar var".into());
     }
-    crate::cancel::check();
+    p.at(0.1);
     let skin = Mesh::new(body.vertices.clone(), body.faces[..own].to_vec());
     let bb = body.aabb();
     let size = bb.size().map(|x| x + 2.0 * wall);
@@ -40,17 +41,17 @@ pub fn close_ends(m: &mut Mesh, wall: f32) -> Result<usize, String> {
     let lid = part((own..body.faces.len()).collect());
     // tırtıklı kenarda kapak yüzeye değer: oyuk oradan geçerse gövde çözülemez
     let bad = part(boolean::crossing_list(&body));
-    crate::cancel::check();
+    p.at(0.15);
     let ((near, under), (ins, rough)) = rayon::join(
         || rayon::join(|| nearest(&skin, &g, far).0, || nearest(&lid, &g, far).0),
         || rayon::join(|| inside(&body, &g), || nearest(&bad, &g, 8.5 * h).0),
     );
-    crate::cancel::check();
+    p.at(0.4);
     // yüzeyler arası her yerde kalınlıktan darsa şerit bütün altı kaplar
     let mut done = Ok(body.clone());
-    for margin in [0.4, 0.8, 1.6, 3.2, 6.4] {
+    for (i, margin) in [0.4, 0.8, 1.6, 3.2, 6.4].into_iter().enumerate() {
         let Some(c) = cavity(&g, wall, &ins, &near, &under, &rough, margin * h) else { break };
-        crate::cancel::check();
+        p.at(0.5 + 0.06 * i as f32);
         let mut c = c;
         if let Some(x) = super::color::common(&body) {
             super::color::fill(&mut c, x);
@@ -61,7 +62,7 @@ pub fn close_ends(m: &mut Mesh, wall: f32) -> Result<usize, String> {
         }
     }
     let mut out = done?;
-    tidy(&mut out, m, wall);
+    p.span(0.8, 1.0, || tidy(&mut out, m, wall));
     *m = out;
     Ok(rims)
 }
@@ -86,8 +87,9 @@ fn tidy(m: &mut Mesh, src: &Mesh, wall: f32) {
     let vf = VertFaces::new(m.vertices.len(), &m.faces);
     let was = m.vertices.clone();
     let before = boolean::crossing_list(m).len();
-    for _ in 0..60 {
-        crate::cancel::check();
+    let p = crate::cancel::Meter::new();
+    for i in 0..60 {
+        p.at(0.3 + 0.01 * i as f32);
         let next: Vec<[f32; 3]> = list
             .par_iter()
             .map(|&v| {

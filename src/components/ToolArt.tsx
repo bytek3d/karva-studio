@@ -228,6 +228,14 @@ const ART: Record<string, ReactNode> = {
       <polygon points="7,14.500 13,18 13,24.500 7,21" fill="var(--art-hole)" />
     </>
   ),
+  support: (
+    <>
+      <Plate />
+      <path d="M4 5h24v6H4z" fill="var(--art-2)" stroke={INK} strokeLinejoin="round" />
+      {line("M16 26v-6M16 20l-7-8M16 20l7-8M16 20v-8M12.500 16l3-4", G, 2)}
+      {line("M12 26h8", G, 2.4)}
+    </>
+  ),
   overhang: (
     <>
       <Plate />

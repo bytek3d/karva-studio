@@ -318,6 +318,7 @@ fn cap(m: &mut Mesh, opp: &[u32], max: f32) {
 /// Düğümleri çözer ve açılan yerleri kapatır; silinen yüz sayısı. `max_hole` mm'den geniş delikler açık kalır
 pub fn untangle(m: &mut Mesh, max_hole: f32) -> usize {
     let mut removed = 0;
+    let meter = crate::cancel::Meter::new();
     // kırıntılar iç içe takılıdır: atıldıkça altındakiler görünür
     loop {
         crate::cancel::check();
@@ -329,7 +330,8 @@ pub fn untangle(m: &mut Mesh, max_hole: f32) -> usize {
     }
     let mut by = NUDGE;
     for round in 1..=30 {
-        crate::cancel::check();
+        // çoğu model birkaç turda biter: her tur kalanın üçte birini doldurur
+        meter.at(1.0 - 0.8 * 0.67f32.powi(round - 1));
         let opp = pair(m);
         split_fans(m, &opp, by);
         cap(m, &opp, max_hole);

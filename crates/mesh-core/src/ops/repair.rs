@@ -246,7 +246,10 @@ fn fill_loops(m: &mut Mesh, loops: Vec<Vec<u32>>, max_edges: usize, max_size: f3
     }
     let mut filled = 0;
     let mut curved = Vec::new();
-    for lp in loops {
+    let meter = crate::cancel::Meter::new();
+    let count = loops.len() as f32;
+    for (i, lp) in loops.into_iter().enumerate() {
+        meter.at(0.1 * i as f32 / count);
         if lp.len() > max_edges.max(3) || (max_size.is_finite() && hole_size(m, &lp) > max_size) {
             continue;
         }
@@ -278,7 +281,7 @@ fn fill_loops(m: &mut Mesh, loops: Vec<Vec<u32>>, max_edges: usize, max_size: f3
         filled += 1;
     }
     if !curved.is_empty() {
-        super::heal::film_over(m, &curved);
+        meter.span(0.1, 1.0, || super::heal::film_over(m, &curved));
     }
     filled
 }
@@ -341,32 +344,35 @@ pub fn auto_repair(m: &mut Mesh) -> RepairReport {
 
 /// Seçilen adımlarla onarım
 pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
-    use crate::cancel::check;
+    let p = crate::cancel::Meter::new();
     let mut r = RepairReport::default();
     if o.weld > 0.0 {
         r.welded = weld(m, o.weld);
-        check();
+        p.at(0.06);
     }
     if o.clean {
         r.removed_faces = remove_degenerate(m);
-        check();
+        p.at(0.1);
     }
     if o.orient {
         r.flipped = fix_orientation(m);
-        check();
+        p.at(0.16);
     }
     let mut max = if o.max_hole > 0.0 { o.max_hole } else { f32::INFINITY };
     if o.holes {
-        if o.close_rim && o.rim_wall <= 0.0 {
-            r.holes = fill_holes_upto(m, 100_000, max);
-        } else {
-            (r.holes, r.left_open) = fill_inner_holes(m, max);
-        }
-        check();
+        // uzun kenarı kapatmak onarımın çoğudur
+        let long = o.close_rim && o.rim_wall <= 0.0 && super::boundary_loops(&m.faces).iter().any(|l| l.len() > 1000);
+        p.span(0.16, if long { 0.9 } else { 0.4 }, || {
+            if o.close_rim && o.rim_wall <= 0.0 {
+                r.holes = fill_holes_upto(m, 100_000, max);
+            } else {
+                (r.holes, r.left_open) = fill_inner_holes(m, max);
+            }
+        });
         if r.holes > 0 && o.orient {
             // kapaklar yeni kenar ekler: yön son bir kez denetlenir
             r.flipped += fix_orientation(m);
-            check();
+            p.at(0.44);
         }
     }
     // düğüm çözme de delik kapatır: açık bırakılan dış kenara dokunmasın
@@ -375,8 +381,8 @@ pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
     }
     if o.clean && o.holes && !o.keep_surface && super::untangle::tangled(m) > 0 {
         r.untangled = super::untangle::tangled(m);
-        r.removed_faces += super::untangle::untangle(m, max);
-        check();
+        let end = if o.rim_wall > 0.0 { 0.6 } else { 0.95 };
+        r.removed_faces += p.span(0.45, end, || super::untangle::untangle(m, max));
         if o.orient {
             r.flipped += fix_orientation(m);
         }
@@ -386,7 +392,7 @@ pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
     }
     if o.holes && o.rim_wall > 0.0 && r.left_open > 0 {
         // kapatılamazsa kenar açık kalır, rapor da öyle der
-        if let Ok(n) = super::ends::close_ends(m, o.rim_wall) {
+        if let Ok(n) = p.span(0.6, 0.98, || super::ends::close_ends(m, o.rim_wall)) {
             r.closed_ends = n;
             r.left_open = 0;
         }

@@ -8,6 +8,7 @@ import { resumedOp } from "../lib/memo";
 import type { Hit } from "../lib/scene";
 import { toRanges } from "../lib/topology";
 import { Apply, Check, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, Slider, SmallBtn, useBrushKeys, useLatest, type Rim, RimChoice } from "./controls";
+import { Waiting } from "./Waiting";
 import { useArea } from "./AreaBrush";
 import { fmtInt } from "../lib/format";
 import type { ToolProps } from "./OptionsPanel";
@@ -213,6 +214,7 @@ export function Heal({ stats, busy, run, view }: ToolProps) {
     <>
       <Seg
         value={auto ? 1 : 0}
+        def={1}
         options={[
           { v: 1, label: t.healAuto },
           { v: 0, label: t.healSize },
@@ -264,7 +266,8 @@ export function Defects({ stats, busy, run, view }: ToolProps) {
   return (
     <>
       <Slider label={t.optSensitive} value={angle} def={30} onChange={setAngle} min={10} max={80} step={5} unit="°" />
-      <div className="w-full text-[12.5px] font-medium">{!list ? t.working : list.length ? fmt(t.defectsFound, { n: list.length }) : t.defectsNone}</div>
+      {!list && <Waiting text={t.waitDefects} />}
+      <div className="w-full text-[12.5px] font-medium">{!list ? null : list.length ? fmt(t.defectsFound, { n: list.length }) : t.defectsNone}</div>
       {!!list?.length && cur && (
         <>
           <div className="flex w-full items-center justify-between">
@@ -309,6 +312,7 @@ export function CloseHole({ stats, busy, run, view }: ToolProps) {
     <>
       <Seg
         value={flat ? 1 : 0}
+        def={0}
         options={[
           { v: 0, label: t.holeCurved },
           { v: 1, label: t.holeFlat },
@@ -506,6 +510,7 @@ export function Reconstruct({ stats, busy, run }: ToolProps) {
       <span className="text-[12px] text-muted tabular-nums">{fmt(t.scanPoints, { n: fmtInt(stats.vertices) })}</span>
       <Seg
         value={kind}
+        def="closed"
         options={[
           { v: "closed", label: t.scanClosed },
           { v: "flat", label: t.scanFlat },

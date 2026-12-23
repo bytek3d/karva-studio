@@ -1,6 +1,6 @@
 //! Düzenleme işlemleri: arayüzden gelen istek -> mesh-core ops. Geri al/yinele belgede tutulur.
 
-use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, ends, heal, hollow, imprint, join, mend, pattern, plate, remesh, repair, scan, sculpt, shapes, smooth, text, thicken, transform, wrap};
+use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, ends, heal, hollow, imprint, join, mend, orient, pattern, plate, remesh, repair, scan, sculpt, shapes, smooth, support, text, thicken, thread, transform, wrap};
 use mesh_core::Mesh;
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,10 @@ pub enum EditOp {
     LayFlatFace { face: usize },
     /// `dir` yönünü tablaya çevirir; `point` modelin üstünde (hangi model olduğu)
     LayDir { dir: [f32; 3], point: [f32; 3] },
-    AutoOrient,
+    /// `goal` yoksa (eski projeler) en geniş taban
+    AutoOrient { #[serde(default)] goal: Option<orient::Goal> },
+    /// Baskı desteği modelin ağına eklenir ya da (`separate`) ayrı model olur
+    Support { options: support::Support },
     Repair { #[serde(default)] options: repair::RepairOptions },
     FixNormals,
     FlipAll,
@@ -32,7 +35,7 @@ pub enum EditOp {
     /// düzlem: normal · p = offset
     Cut { normal: [f32; 3], offset: f32, keep: cut::Keep, #[serde(default)] connectors: Option<connect::Connectors> },
     /// `point`: yüzeydeki nokta, `normal`: yüzey normali; `depth` 0 = boydan boya, negatif = yalnız ilk duvar, `sides` 0 = daire
-    Drill { point: [f32; 3], normal: [f32; 3], diameter: f32, depth: f32, sides: usize },
+    Drill { point: [f32; 3], normal: [f32; 3], diameter: f32, depth: f32, sides: usize, /** verilirse `diameter` vidanın M ölçüsüdür */ #[serde(default)] thread: Option<thread::Thread> },
     Hollow { wall: f32 },
     // tabladaki modeller (bkz. objects.rs)
     Duplicate { count: usize },
@@ -284,9 +287,10 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         EditOp::Place => transform::place(m),
         EditOp::LayFlatFace { face } => transform::lay_flat_face(m, *face)?,
         EditOp::LayDir { dir, .. } => transform::lay_flat_dir(m, *dir),
-        EditOp::AutoOrient => {
+        EditOp::AutoOrient { goal: None } => {
             transform::auto_orient(m);
         }
+        EditOp::AutoOrient { goal: Some(g) } => orient::orient(m, *g),
         EditOp::Repair { options } => r.repair = Some(repair::repair_with(m, options)),
         EditOp::FixNormals => r.count = Some(repair::fix_orientation(m)),
         EditOp::FlipAll => repair::flip_all(m),
@@ -310,7 +314,8 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
                 _ => cut::cut_plane(m, *normal, *offset, *keep)?,
             }
         }
-        EditOp::Drill { point, normal, diameter, depth, sides } => r.rebuilt = imprint::drill_any(m, *point, *normal, *diameter, *depth, *sides)?,
+        EditOp::Drill { point, normal, diameter, depth, thread: Some(t), .. } => r.rebuilt = thread::tap(m, *point, *normal, *diameter, *depth, t)?,
+        EditOp::Drill { point, normal, diameter, depth, sides, .. } => r.rebuilt = imprint::drill_any(m, *point, *normal, *diameter, *depth, *sides)?,
         EditOp::Hollow { wall } => {
             hollow::hollow(m, *wall)?;
         }
@@ -371,7 +376,7 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
             r.thin = Some((t.before, t.after));
             r.rebuilt = t.rebuilt;
         }
-        EditOp::AddShape(_) | EditOp::Duplicate { .. } | EditOp::RemoveObject | EditOp::SplitObject | EditOp::MergeObjects | EditOp::Arrange | EditOp::SplitPlate(_) | EditOp::Boolean { .. } | EditOp::JoinFaces { .. } => return Err("Geçersiz işlem".into()),
+        EditOp::Support { .. } | EditOp::AddShape(_) | EditOp::Duplicate { .. } | EditOp::RemoveObject | EditOp::SplitObject | EditOp::MergeObjects | EditOp::Arrange | EditOp::SplitPlate(_) | EditOp::Boolean { .. } | EditOp::JoinFaces { .. } => return Err("Geçersiz işlem".into()),
     }
     // nokta bulutunda yüz yoktur; ona yalnız duruş işlemleri gelir (bkz. objects::apply)
     if m.faces.is_empty() && before > 0 {

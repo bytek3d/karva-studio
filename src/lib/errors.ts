@@ -5,6 +5,11 @@ import type { Lang } from "./i18n";
  * Rust'a yeni hata metni eklenince buraya da eklenir: `errors_are_translated` testi eksiği yakalar.
  */
 const EN: [string, string][] = [
+  ["Önce diğer Karva Studio pencerelerini kapatın", "Close the other Karva Studio windows first"],
+  ["Güncelleme indirilemedi, internet bağlantısını kontrol edin", "Could not download the update, please check your internet connection"],
+  ["Bu sistem için yeni sürüm bulunamadı", "No new version was found for this system"],
+  ["İndirilen dosyanın imzası doğrulanamadı, kurulmadı", "The signature of the downloaded file could not be verified, so it was not installed"],
+  ["Güncelleme kurulamadı", "Could not install the update"],
   ["3MF paketinde model (.model) bulunamadı", "No model (.model) found in the 3MF package"],
   ["3MF paketinde model yok", "The 3MF package contains no model"],
   ["ASCII STL dosyasında geçerli üçgen bulunamadı", "No valid triangles found in the ASCII STL file"],
@@ -55,6 +60,11 @@ const EN: [string, string][] = [
   ["Geçersiz alan", "Invalid area"],
   ["Geçersiz bağlantı ölçüsü", "Invalid connector size"],
   ["Geçersiz delik ölçüsü", "Invalid hole size"],
+  ["Geçersiz destek ölçüsü", "Invalid support size"],
+  ["Geçersiz diş ölçüsü", "Invalid thread size"],
+  ["Diş örülemedi", "Could not build the thread"],
+  ["Destek konacak yer bulunamadı", "No place for supports was found"],
+  ["Çok fazla destek noktası çıktı. Aralığı büyütün.", "Too many support points. Increase the spacing."],
   ["Geçersiz desen", "Invalid pattern"],
   ["Geçersiz değer", "Invalid value"],
   ["Geçersiz fırça", "Invalid brush"],

@@ -55,7 +55,7 @@ Installers are on the [Releases](https://github.com/bytek3d/karva-studio/release
 - Print check: watertightness, open edges, non-manifold edges, flipped and degenerate triangles.
 - Dark and light theme.
 - English and Turkish interface: it follows the system language on first launch and remembers your choice if you change it.
-- Update check: looks at the latest GitHub release on launch and shows it in the status bar (can be turned off in Settings).
+- Updates: looks at the latest GitHub release on launch (can be turned off in Settings). The installed app downloads, verifies and installs the new version when you confirm; the portable exe and the .deb package open the release page.
 - PC score: rates your processor, memory and graphics card out of 10 and tells you what model sizes to expect to work well.
 
 ### File manager preview
@@ -84,7 +84,8 @@ Tools are grouped in a ribbon with the tabs Home, Modeling, Mesh & repair and Pa
 | Thin walls | Finds places thinner than you choose and thickens only those; limited to a brushed area if you like |
 | Selection | Select with a brush, by area or by part; then heal, smooth, flatten, raise or sink, remesh, simplify, paint, delete or make a separate model |
 | Scan to solid | Turns a point cloud into a closed body. Removes stray points, fills gaps, keeps colors |
-| Place on plate | Lay flat on a chosen face, auto orient, drop to plate, center |
+| Place on plate | Lay flat on a chosen face, auto orient by goal (least support, strongest, smoothest surface, widest base, lowest or balanced), drop to plate, center |
+| Print supports | Tree, pillar or wall supports built right on the model, shown live. Places are chosen automatically, by brush or by clicking; spacing, gap, tip, trunk, threshold angle and separate top and bottom interface layers are adjustable, and areas can be blocked. Supports can join the model or stay a separate model. They are saved and sent to the slicer with the model |
 | Transform | Move, rotate, scale (mm, % and unit conversion), mirror |
 | Measure | Distance, X/Y/Z difference and angle between two points, wall thickness with a single click. Type the real length and the model is scaled to match |
 | Cut | Straight or tilted cutting plane, with capped sections. Keep one side or both |
@@ -96,7 +97,7 @@ Tools are grouped in a ribbon with the tabs Home, Modeling, Mesh & repair and Pa
 | Text and parts | Raised or engraved text and ready-made shapes that can follow the surface. They can be edited again later |
 | SVG / drawing | Raises, engraves or adds a ready-made drawing or your own SVG as a separate model |
 | Surface pattern | 65 patterns and 30 drawings (wood, leather, woven, geometric, stone and more) or your own SVG; on the whole model, one side, an area or a brushed spot |
-| Shape | Drill holes, push/pull flat faces, sculpting brush, clay, bend and twist |
+| Shape | Drill holes, optionally with M2–M20 threads, push/pull flat faces, sculpting brush, clay, bend and twist |
 | Inspect | Section view, overhangs that need support, thin walls |
 | Color | Paint an area, brush, a whole part or everything. Colors are saved to 3MF, PLY, OBJ and OFF |
 | Layers | Every operation is a layer you can turn off, delete or double-click to change its settings |

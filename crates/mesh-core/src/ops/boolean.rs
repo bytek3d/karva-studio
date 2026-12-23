@@ -926,9 +926,24 @@ pub fn fuse(m: &Mesh) -> Result<(Mesh, usize), String> {
     Ok((out, joined))
 }
 
+/// Her biri kendi içinde temiz iki ağın birleşimi; değmeyen gövdeler yan yana kalır
+pub(crate) fn merge(a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
+    let (m, touched) = combine(a, b, Kind::Union)?;
+    if touched {
+        return Ok(m);
+    }
+    let mut m = a.clone();
+    super::append(&mut m, b);
+    Ok(m)
+}
+
 /// a ∪ b, a − b ya da a ∩ b. Renkler yüz başına korunur.
 pub fn boolean(a: &Mesh, b: &Mesh, kind: Kind) -> Result<Mesh, String> {
-    let (a, b) = (fuse(a)?.0, fuse(b)?.0);
+    let p = crate::cancel::Meter::new();
+    let a = fuse(a)?.0;
+    p.at(0.3);
+    let b = fuse(b)?.0;
+    p.at(0.5);
     let (m, touched) = combine(&a, &b, kind)?;
     if !touched {
         return Err("Modeller birbirine değmiyor. Önce üst üste gelecek şekilde taşıyın.".into());
@@ -942,24 +957,26 @@ pub fn boolean(a: &Mesh, b: &Mesh, kind: Kind) -> Result<Mesh, String> {
 /// Kapalı olmayan ya da kendi içinden geçen model de işlensin: önce onarılır, yetmezse yüzeyi baştan örülür.
 /// Dönen sayı: baştan örüldüyse ızgara adımı (mm; keskin kenarlar en çok bu kadar yuvarlanır)
 pub fn boolean_any(a: &Mesh, b: &Mesh, kind: Kind) -> Result<(Mesh, Option<f32>), String> {
-    let first = match boolean(a, b, kind) {
+    // sonraki yollar yalnız öncekiler olmazsa denenir: çubuk her denemede kalanın bir kısmını doldurur
+    let p = crate::cancel::Meter::new();
+    let first = match p.span(0.0, 0.4, || boolean(a, b, kind)) {
         Err(e) if solvable(&e) => e,
         r => return r.map(|m| (m, None)),
     };
-    let (ra, rb) = (repaired(a), repaired(b));
-    match boolean(&ra, &rb, kind) {
+    let (ra, rb) = p.span(0.4, 0.55, || (repaired(a), repaired(b)));
+    match p.span(0.55, 0.65, || boolean(&ra, &rb, kind)) {
         Err(e) if solvable(&e) => {}
         r => return r.map(|m| (m, None)),
     }
     // önce eklenen parça örülür: asıl modelin ayrıntısı korunur
-    let sb = solid(&rb);
+    let sb = p.span(0.65, 0.72, || solid(&rb));
     if let Some((sb, h)) = &sb {
         match boolean(&ra, sb, kind) {
             Err(e) if solvable(&e) => {}
             r => return r.map(|m| (m, Some(*h))),
         }
     }
-    let Some((sa, h)) = solid(&ra) else { return Err(first) };
+    let Some((sa, h)) = p.span(0.75, 0.9, || solid(&ra)) else { return Err(first) };
     match boolean(&sa, &rb, kind) {
         Err(e) if solvable(&e) => {}
         r => return r.map(|m| (m, Some(h))),

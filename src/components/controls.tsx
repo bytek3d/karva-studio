@@ -1,5 +1,5 @@
-import { fmtShort } from "../lib/format";
-import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { fmtPlain, fmtShort } from "../lib/format";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check as Tick, Eye, Minus, Plus, RotateCcw } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS } from "../lib/tools";
@@ -9,10 +9,10 @@ import { RIM_EVENT, RIM_WALL, type MeshStats, type Vec3 } from "../lib/api";
 
 // ---------------------------------------------------------------- küçük denetimler
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
-      <span className="text-[12px] whitespace-nowrap text-muted">{label}</span>
+      <span className="flex items-center gap-1 text-[12px] whitespace-nowrap text-muted">{label}</span>
       <div className="flex min-w-0 items-center gap-2">{children}</div>
     </div>
   );
@@ -85,6 +85,62 @@ export function Num({ value, onChange, step = 1, label, onEnter, def }: { value:
   );
 }
 
+/** "12,5 mm", "0.8", "-3" gibi yazılan sayı; tanınmazsa null */
+export function parseTyped(text: string): number | null {
+  const s = text.trim().replace(/\s+/g, "").replace(/[^\d.,+-].*$/, "").replace(",", ".");
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : null;
+}
+
+/** Gösterilen değer; çift tıklayınca yazılır. Enter ya da dışarı tıklama işler, Esc vazgeçer */
+export function Typed({ label, value, digits, unit = "", onCommit }: { label: string; value: number; digits: number; unit?: string; onCommit: (v: number) => void }) {
+  const t = useT();
+  const [text, setText] = useState<string | null>(null);
+  const open = () => setText(fmtPlain(value, digits));
+  const done = (keep: boolean) => {
+    // Enter kutuyu kapatırken odak da düşer: ikinci kez işlenmesin
+    if (text === null) return;
+    const v = keep ? parseTyped(text) : null;
+    setText(null);
+    if (v !== null && text !== fmtPlain(value, digits)) onCommit(v);
+  };
+  if (text === null)
+    return (
+      <span role="button" tabIndex={0} data-typed aria-label={`${label}: ${fmtShort(value, digits)}${unit}`} title={t.typeTip} onDoubleClick={open} onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        e.stopPropagation();
+        open();
+      }} className="cursor-text rounded border border-transparent px-1 select-none hover:border-line hover:bg-panel2 focus-visible:border-accent focus-visible:outline-none">
+        {fmtShort(value, digits)}
+        {unit}
+      </span>
+    );
+  return (
+    <span className="flex items-center">
+      <input
+        autoFocus
+        type="text"
+        inputMode="decimal"
+        data-typing
+        aria-label={label}
+        value={text}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => done(true)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== "Escape") return;
+          // panelin kendi Enter/Esc'i de çalışmasın
+          e.preventDefault();
+          e.stopPropagation();
+          done(e.key === "Enter");
+        }}
+        className="h-5 w-14 rounded border border-accent bg-panel2 px-1 text-right text-fg tabular-nums outline-none"
+      />
+      {unit}
+    </span>
+  );
+}
+
 export function Slider({ label, value, onChange, min, max, step, unit = "", nudge, def }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; unit?: string; /** verilirse sağda bu kadar azaltıp artıran düğmeler çıkar */ nudge?: number; def?: number }) {
   const reset = useReset(label, value, def, onChange);
   const move = (d: number) => onChange(Math.min(max, Math.max(min, +(value + d).toFixed(3))));
@@ -101,10 +157,8 @@ export function Slider({ label, value, onChange, min, max, step, unit = "", nudg
           {reset}
         </span>
         <span className="flex items-center gap-1 text-fg tabular-nums">
-          <span className="mr-1">
-            {fmtShort(value, step < 1 ? 2 : 0)}
-            {unit}
-          </span>
+          {/* tam adımlı ayar tam sayı ister */}
+          <Typed label={label} value={value} digits={step < 1 ? 2 : 0} unit={unit} onCommit={(v) => onChange(Math.min(max, Math.max(min, step < 1 ? v : Math.round(v))))} />
           {nudge && button(-nudge, Minus)}
           {nudge && button(nudge, Plus)}
         </span>

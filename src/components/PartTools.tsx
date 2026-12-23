@@ -456,8 +456,8 @@ export function Shape({ first, ...p }: ToolProps & { first: PartMode }) {
   const placing = usePlacing(p, part, mode, first === "new" ? "shape" : first === "add" ? "partAdd" : "partCut");
   return (
     <>
-      <Seg value={mode} options={useModes()} onChange={setMode} />
-      <Seg value={kind} options={SHAPES.map((x) => ({ v: x.v, label: t[x.key] }))} onChange={setKind} />
+      <Seg value={mode} def={first} options={useModes()} onChange={setMode} />
+      <Seg value={kind} def="box" options={SHAPES.map((x) => ({ v: x.v, label: t[x.key] }))} onChange={setKind} />
       {cur.dims.map(([label, i]) => (
         <Field key={label} label={`${t[label]} (mm)`}>
           <Num label={t[label]} value={size[kind][i]} def={SIZES[kind][i]} onChange={(v) => setSize({ ...size, [kind]: size[kind].map((o, k) => (k === i ? Math.max(0, v) : o)) as Vec3 })} />

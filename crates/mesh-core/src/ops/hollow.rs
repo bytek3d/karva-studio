@@ -4,6 +4,7 @@
 use super::refine::dist2;
 use super::{append, decimate::decimate};
 use crate::mesh::{cross, dot, sub, Mesh};
+use rayon::prelude::*;
 use std::collections::HashMap;
 
 /// En çok ızgara noktası (bellek ve süre)
@@ -34,46 +35,78 @@ impl Grid {
 /// Izgara noktası içeride mi (sarım sayısı > 0; iç içe ve üst üste binen kabuklar da doğru sayılır)
 pub(super) fn inside(m: &Mesh, g: &Grid) -> Vec<bool> {
     let mut w = vec![0i16; g.n[0] * g.n[1] * g.n[2]];
-    for f in 0..m.faces.len() {
-        let t = m.tri(f).map(|v| v.map(|x| x as f64));
-        let ar = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]);
-        if ar == 0.0 {
-            continue;
-        }
-        let r = |a: usize| {
-            let (lo, hi) = t.iter().fold((f64::MAX, f64::MIN), |s, v| (s.0.min(v[a]), s.1.max(v[a])));
-            g.span(a, lo as f32, hi as f32)
-        };
-        let (ri, rj) = (r(0), r(1));
-        // ortak kenar iki üçgende de aynı sırayla hesaplanır: nokta ya birine ya öbürüne düşer
-        let edge = |a: [f64; 3], b: [f64; 3], x: f64, y: f64| {
-            let (p, q, s) = if (a[0], a[1]) < (b[0], b[1]) { (a, b, 1.0) } else { (b, a, -1.0) };
-            let v = (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
-            if v == 0.0 { s } else { v * s }
-        };
-        for j in rj {
-            for i in ri.clone() {
-                let p = g.pos(i, j, 0);
-                let (x, y) = (p[0] as f64, p[1] as f64);
-                let e = [edge(t[1], t[2], x, y), edge(t[2], t[0], x, y), edge(t[0], t[1], x, y)];
-                if !(e.iter().all(|v| *v > 0.0) || e.iter().all(|v| *v < 0.0)) {
-                    continue;
-                }
-                let s = e[0] + e[1] + e[2];
-                let z = (e[0] * t[0][2] + e[1] * t[1][2] + e[2] * t[2][2]) / s;
-                let k = ((z - g.o[2] as f64) / g.h as f64).ceil().max(0.0) as usize;
-                if k < g.n[2] {
-                    // aşağı bakan yüzden girilir, yukarı bakandan çıkılır
-                    w[g.at(i, j, k)] += if ar > 0.0 { -1 } else { 1 };
+    let layer = g.n[0] * g.n[1];
+    let s = Slabs::new(m, g, 1.0);
+    w.par_chunks_mut(layer * s.tall).enumerate().for_each(|(slab, w)| {
+        let from = slab * s.tall;
+        for f in s.faces(slab) {
+            let t = m.tri(f).map(|v| v.map(|x| x as f64));
+            let ar = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]);
+            if ar == 0.0 {
+                continue;
+            }
+            let r = |a: usize| {
+                let (lo, hi) = t.iter().fold((f64::MAX, f64::MIN), |s, v| (s.0.min(v[a]), s.1.max(v[a])));
+                g.span(a, lo as f32, hi as f32)
+            };
+            let (ri, rj) = (r(0), r(1));
+            // ortak kenar iki üçgende de aynı sırayla hesaplanır: nokta ya birine ya öbürüne düşer
+            let edge = |a: [f64; 3], b: [f64; 3], x: f64, y: f64| {
+                let (p, q, s) = if (a[0], a[1]) < (b[0], b[1]) { (a, b, 1.0) } else { (b, a, -1.0) };
+                let v = (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+                if v == 0.0 { s } else { v * s }
+            };
+            for j in rj {
+                for i in ri.clone() {
+                    let p = g.pos(i, j, 0);
+                    let (x, y) = (p[0] as f64, p[1] as f64);
+                    let e = [edge(t[1], t[2], x, y), edge(t[2], t[0], x, y), edge(t[0], t[1], x, y)];
+                    if !(e.iter().all(|v| *v > 0.0) || e.iter().all(|v| *v < 0.0)) {
+                        continue;
+                    }
+                    let s = e[0] + e[1] + e[2];
+                    let z = (e[0] * t[0][2] + e[1] * t[1][2] + e[2] * t[2][2]) / s;
+                    let k = ((z - g.o[2] as f64) / g.h as f64).ceil().max(0.0) as usize;
+                    if k >= from && k < from + w.len() / layer {
+                        // aşağı bakan yüzden girilir, yukarı bakandan çıkılır
+                        w[g.at(i, j, k - from)] += if ar > 0.0 { -1 } else { 1 };
+                    }
                 }
             }
         }
-    }
-    let layer = g.n[0] * g.n[1];
+    });
     for c in layer..w.len() {
         w[c] += w[c - layer];
     }
     w.into_iter().map(|x| x > 0).collect()
+}
+
+/// Izgaranın yatay dilimleri: her çekirdek kendi dilimine değen yüzleri işler, sonuç tek çekirdektekiyle aynıdır
+struct Slabs {
+    /// dilimdeki katman sayısı
+    tall: usize,
+    /// yüzün değdiği ilk ve son dilim
+    at: Vec<[u16; 2]>,
+}
+
+impl Slabs {
+    /// `pad`: yüzün etkilediği komşu katmanlar
+    fn new(m: &Mesh, g: &Grid, pad: f32) -> Self {
+        let tall = g.n[2].div_ceil(rayon::current_num_threads() * 4).max(1);
+        let slab = |k: f32| (k.clamp(0.0, (g.n[2] - 1) as f32) as usize / tall) as u16;
+        let at = (0..m.faces.len())
+            .into_par_iter()
+            .map(|f| {
+                let (lo, hi) = m.tri(f).iter().fold((f32::MAX, f32::MIN), |s, v| (s.0.min(v[2]), s.1.max(v[2])));
+                [slab((lo - g.o[2]) / g.h - pad), slab((hi - g.o[2]) / g.h + pad)]
+            })
+            .collect();
+        Self { tall, at }
+    }
+
+    fn faces(&self, slab: usize) -> impl Iterator<Item = usize> + '_ {
+        self.at.iter().enumerate().filter(move |(_, s)| s[0] as usize <= slab && slab <= s[1] as usize).map(|x| x.0)
+    }
 }
 
 /// Yüzeye uzaklık, `far` değerine kadar (ötesi `far`)
@@ -88,33 +121,40 @@ pub(super) fn nearest(m: &Mesh, g: &Grid, far: f32) -> (Vec<f32>, Vec<u32>) {
     let mut src = vec![u32::MAX; len];
     // yüzeye yakın noktalar: üçgenin baskın ekseni boyunca ince bir şerit
     let band = g.h * 1.8;
-    for f in 0..m.faces.len() {
-        let t = m.tri(f);
-        let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
-        let c = (0..3).fold(0, |b, i| if n[i].abs() > n[b].abs() { i } else { b });
-        if n[c] == 0.0 {
-            continue;
-        }
-        let (a, b) = ((c + 1) % 3, (c + 2) % 3);
-        let lim = |x: usize| t.iter().fold((f32::MAX, f32::MIN), |s, v| (s.0.min(v[x]), s.1.max(v[x])));
-        let (la, lb, lc) = (lim(a), lim(b), lim(c));
-        let reach = band * (dot(n, n).sqrt() / n[c].abs());
-        for ia in g.span(a, la.0 - band, la.1 + band) {
-            for ib in g.span(b, lb.0 - band, lb.1 + band) {
-                let (pa, pb) = (g.o[a] + ia as f32 * g.h, g.o[b] + ib as f32 * g.h);
-                let z = t[0][c] - (n[a] * (pa - t[0][a]) + n[b] * (pb - t[0][b])) / n[c];
-                for ic in g.span(c, (z - reach).max(lc.0 - band), (z + reach).min(lc.1 + band)) {
-                    let mut q = [0; 3];
-                    (q[a], q[b], q[c]) = (ia, ib, ic);
-                    let x = g.at(q[0], q[1], q[2]);
-                    let v = dist2(g.pos(q[0], q[1], q[2]), t);
-                    if v < d[x] {
-                        (d[x], src[x]) = (v, f as u32);
+    let layer = g.n[0] * g.n[1];
+    let s = Slabs::new(m, g, 3.0);
+    d.par_chunks_mut(layer * s.tall).zip(src.par_chunks_mut(layer * s.tall)).enumerate().for_each(|(slab, (d, src))| {
+        let own = slab * s.tall..slab * s.tall + d.len() / layer;
+        // yalnız bu dilimin katmanları
+        let cut = |axis: usize, r: std::ops::Range<usize>| if axis == 2 { r.start.max(own.start)..r.end.min(own.end) } else { r };
+        for f in s.faces(slab) {
+            let t = m.tri(f);
+            let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+            let c = (0..3).fold(0, |b, i| if n[i].abs() > n[b].abs() { i } else { b });
+            if n[c] == 0.0 {
+                continue;
+            }
+            let (a, b) = ((c + 1) % 3, (c + 2) % 3);
+            let lim = |x: usize| t.iter().fold((f32::MAX, f32::MIN), |s, v| (s.0.min(v[x]), s.1.max(v[x])));
+            let (la, lb, lc) = (lim(a), lim(b), lim(c));
+            let reach = band * (dot(n, n).sqrt() / n[c].abs());
+            for ia in cut(a, g.span(a, la.0 - band, la.1 + band)) {
+                for ib in cut(b, g.span(b, lb.0 - band, lb.1 + band)) {
+                    let (pa, pb) = (g.o[a] + ia as f32 * g.h, g.o[b] + ib as f32 * g.h);
+                    let z = t[0][c] - (n[a] * (pa - t[0][a]) + n[b] * (pb - t[0][b])) / n[c];
+                    for ic in cut(c, g.span(c, (z - reach).max(lc.0 - band), (z + reach).min(lc.1 + band))) {
+                        let mut q = [0; 3];
+                        (q[a], q[b], q[c]) = (ia, ib, ic);
+                        let x = g.at(q[0], q[1], q[2] - own.start);
+                        let v = dist2(g.pos(q[0], q[1], q[2]), t);
+                        if v < d[x] {
+                            (d[x], src[x]) = (v, f as u32);
+                        }
                     }
                 }
             }
         }
-    }
+    });
     // en yakın üçgen komşudan komşuya taşınır (8 yönde süpürme)
     for round in 0..2 {
         for dir in 0..8 {
@@ -233,8 +273,11 @@ pub fn hollow(m: &mut Mesh, wall: f32) -> Result<usize, String> {
     if !(wall.is_finite() && wall >= 0.2) {
         return Err("Duvar en az 0,2 mm olmalı".into());
     }
-    if !crate::stats::compute(m).watertight {
-        super::repair::auto_repair(m);
+    let p = crate::cancel::Meter::new();
+    let open = crate::stats::compute(m);
+    if !open.watertight {
+        // uzun açık kenarı kapatmak bütün işin çoğudur
+        p.span(0.02, if open.open_edges > 1000 { 0.7 } else { 0.3 }, || super::repair::auto_repair(m));
     }
     if !crate::stats::compute(m).watertight {
         return Err("Model kapalı değil. Önce onarın.".into());
@@ -251,7 +294,7 @@ pub fn hollow(m: &mut Mesh, wall: f32) -> Result<usize, String> {
     let g = Grid { n, o, h };
     let far = wall + 2.5 * h;
     let ins = inside(m, &g);
-    crate::cancel::check();
+    p.at(0.35);
     let mut f = distance(m, &g, far);
     for (d, i) in f.iter_mut().zip(ins) {
         *d = if i { *d - wall } else { -wall };
@@ -260,9 +303,9 @@ pub fn hollow(m: &mut Mesh, wall: f32) -> Result<usize, String> {
             *d = -h * 1e-3;
         }
     }
-    crate::cancel::check();
+    p.at(0.5);
     let mut c = isosurface(&g, &f);
-    crate::cancel::check();
+    p.at(0.6);
     if c.faces.is_empty() {
         return Err("Duvar bu model için çok kalın: içeride boşluk kalmıyor".into());
     }
@@ -270,7 +313,7 @@ pub fn hollow(m: &mut Mesh, wall: f32) -> Result<usize, String> {
     // düz yerlerdeki gereksiz üçgenler azalır
     let target = c.faces.len() / 4;
     let full = c.clone();
-    decimate(&mut c, target);
+    p.span(0.65, 0.95, || decimate(&mut c, target));
     let s = crate::stats::compute(&c);
     if !s.watertight || s.flipped_edges > 0 {
         c = full;
@@ -287,7 +330,8 @@ pub fn solidify(m: &mut Mesh, detail: f32, offset: f32) -> Result<(), String> {
         return Err("Geçersiz ölçü".into());
     }
     let mut src = m.clone();
-    super::repair::auto_repair(&mut src);
+    let p = crate::cancel::Meter::new();
+    p.span(0.0, 0.35, || super::repair::auto_repair(&mut src));
     super::repair::fill_holes(&mut src, 100_000);
     if src.faces.is_empty() {
         return Err("Model boş".into());
@@ -304,9 +348,9 @@ pub fn solidify(m: &mut Mesh, detail: f32, offset: f32) -> Result<(), String> {
     let o = [0, 1, 2].map(|i| bb.min[i] - pad - h * [2.371, 2.293, 2.417][i]);
     let g = Grid { n, o, h };
     let far = offset.abs() + 2.5 * h;
-    crate::cancel::check();
+    p.at(0.4);
     let ins = inside(&src, &g);
-    crate::cancel::check();
+    p.at(0.48);
     let mut f = distance(&src, &g, far);
     for (d, i) in f.iter_mut().zip(ins) {
         *d = if i { *d } else { -*d } + offset;
@@ -314,9 +358,9 @@ pub fn solidify(m: &mut Mesh, detail: f32, offset: f32) -> Result<(), String> {
             *d = -h * 1e-3;
         }
     }
-    crate::cancel::check();
+    p.at(0.75);
     let mut c = isosurface(&g, &f);
-    crate::cancel::check();
+    p.at(0.9);
     if c.faces.is_empty() {
         return Err("Bu ölçüyle geriye gövde kalmıyor".into());
     }

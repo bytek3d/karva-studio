@@ -107,11 +107,14 @@ pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
     let mut bodies = vec![m.clone()];
     let mut dowels: Vec<Mesh> = Vec::new();
     let mut r = Report { grid: n, ..Default::default() };
+    let p = crate::cancel::Meter::new();
+    let (all_cuts, mut cuts) = (planes.iter().map(Vec::len).sum::<usize>().max(1) as f32, 0.0);
     for axis in 0..3 {
         for &at in &planes[axis] {
             let mut next = Vec::new();
-            for b in bodies {
-                crate::cancel::check();
+            let many = bodies.len() as f32;
+            for (i, b) in bodies.into_iter().enumerate() {
+                p.at(0.1 + 0.85 * (cuts + i as f32 / many) / all_cuts);
                 let bb = b.aabb();
                 if at <= bb.min[axis] + 1e-3 || at >= bb.max[axis] - 1e-3 {
                     next.push(b);
@@ -139,6 +142,7 @@ pub fn split(m: &Mesh, o: &Plate) -> Result<(Vec<Mesh>, Report), String> {
                 next.extend([lo, hi].into_iter().filter(|x| !x.faces.is_empty()));
             }
             bodies = next;
+            cuts += 1.0;
         }
     }
     // kesit, modelin ayrı kollarından geçtiyse her kol ayrı parçadır

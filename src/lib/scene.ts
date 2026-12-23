@@ -3,7 +3,7 @@ import { cornerFrame, Outline } from "./outline";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { wrapTables, type WrapTables } from "./wrap";
-import type { MeshBuffers, PartPlace, PatternMap, Rest, RoundArea } from "./api";
+import type { Dab, MeshBuffers, PartPlace, PatternMap, Rest, RoundArea, SupportPreview } from "./api";
 import { selectLimit } from "./limits";
 import { openEdgeLines } from "./openEdges";
 import { RotateGizmo } from "./rotateGizmo";
@@ -327,6 +327,8 @@ const SELECT_COLOR = { dark: 0xffffff, light: 0x1f2226 };
 /** Z yukarı, mm birimli görüntüleme sahnesi. React'tan bağımsız; Viewport bileşeni sarar. */
 /** Fırça önizlemesinde gölgelendiriciye verilen en çok nokta */
 const MAX_STROKE = 256;
+/** Destek fırçasının modelde gösterilen izleri (en çok; fazlasında en yeniler) */
+const MAX_DABS = 256;
 
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
@@ -353,6 +355,9 @@ export class SceneView {
     uStroke: { value: Array.from({ length: MAX_STROKE }, () => new THREE.Vector4()) },
     uStrokeCount: { value: 0 },
     uStrokeColor: { value: new THREE.Color() },
+    // (merkez, yarıçap); yarıçapı eksi olan engelleyicidir
+    uDabs: { value: new THREE.DataTexture(new Float32Array(MAX_DABS * 4), MAX_DABS, 1, THREE.RGBAFormat, THREE.FloatType) },
+    uDabCount: { value: 0 },
   };
   private gizmo: Gizmo | null = null;
   private pivot = new THREE.Object3D();
@@ -441,7 +446,7 @@ export class SceneView {
           .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n  bool inPart = float(gl_VertexID) >= uPartRange.x && float(gl_VertexID) < uPartRange.y;\n  if (inPart) objectNormal = mat3(uPart) * objectNormal;")
           .replace("#include <begin_vertex>", "#include <begin_vertex>\n  if (inPart) transformed = (uPart * vec4(transformed, 1.0)).xyz;\n  if (aHide > 0.5) transformed = vec3(0.0);\n  vFlip = aFlip;\n  vBig = 0.0;\n  for (int i = 0; i < uBigCount; i++) if (float(gl_VertexID) >= uBig[i].x && float(gl_VertexID) < uBig[i].y) vBig = 1.0;");
       sh.fragmentShader =
-        `varying float vBig;\nvarying vec3 vStrokePos;\nvarying vec3 vBary;\nvarying float vFlip;\nuniform float uWire;\nuniform float uCut;\nuniform vec4 uStroke[${MAX_STROKE}];\nuniform int uStrokeCount;\nuniform vec3 uStrokeColor;\n` +
+        `varying float vBig;\nvarying vec3 vStrokePos;\nvarying vec3 vBary;\nvarying float vFlip;\nuniform float uWire;\nuniform float uCut;\nuniform vec4 uStroke[${MAX_STROKE}];\nuniform int uStrokeCount;\nuniform vec3 uStrokeColor;\nuniform highp sampler2D uDabs;\nuniform int uDabCount;\n` +
         sh.fragmentShader
           .replace(
             "#include <dithering_fragment>",
@@ -463,6 +468,11 @@ export class SceneView {
           "#include <color_fragment>",
           `#include <color_fragment>
   if (vBig > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.07, 0.08), 0.45);
+  for (int i = 0; i < ${MAX_DABS}; i++) {
+    if (i >= uDabCount) break;
+    vec4 dab = texelFetch(uDabs, ivec2(i, 0), 0);
+    if (distance(vStrokePos, dab.xyz) <= abs(dab.w)) { diffuseColor.rgb = dab.w > 0.0 ? vec3(0.02, 0.4, 0.14) : vec3(0.7, 0.05, 0.05); break; }
+  }
   for (int i = 0; i < ${MAX_STROKE}; i++) {
     if (i >= uStrokeCount) break;
     if (distance(vStrokePos, uStroke[i].xyz) <= uStroke[i].w) { diffuseColor.rgb = uStrokeColor; break; }
@@ -625,6 +635,7 @@ export class SceneView {
     this.observer.disconnect();
     this.setMeasure(null);
     this.setGhost(null);
+    this.setSupports(null);
     this.setPattern(null);
     this.setDeform(null);
     this.showRests([]);
@@ -1926,6 +1937,16 @@ export class SceneView {
     this.dirty = true;
   }
 
+  /** Destek fırçasının boyadığı (yeşil) ve engellediği (kırmızı) yerler */
+  setDabs(paint: Dab[], block: Dab[]) {
+    const u = this.strokeUniforms;
+    const all = [...block.map(([x, y, z, r]) => [x, y, z, -r]), ...paint].slice(-MAX_DABS);
+    (u.uDabs.value.image.data as unknown as Float32Array).set(all.flat());
+    u.uDabs.value.needsUpdate = true;
+    u.uDabCount.value = all.length;
+    this.dirty = true;
+  }
+
   private clearStroke() {
     this.strokeCount = this.strokeUniforms.uStrokeCount.value = 0;
     this.dirty = true;
@@ -2441,6 +2462,33 @@ export class SceneView {
     this.showGhost();
   }
 
+  private supports: THREE.Group | null = null;
+  /** Destek önizlemesi: gövdeler, temas noktaları (yeşil) ve destek inemeyen yerler (kırmızı) */
+  setSupports(s: SupportPreview | null) {
+    if (this.supports) {
+      this.scene.remove(this.supports);
+      for (const o of this.supports.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+      this.supports = null;
+    }
+    if (s) {
+      const g = (this.supports = new THREE.Group());
+      const geo = (a: Float32Array) => new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(a, 3));
+      const body = geo(s.tris);
+      g.add(new THREE.Mesh(body, new THREE.MeshLambertMaterial({ color: 0xf0883e, flatShading: true, side: THREE.DoubleSide })));
+      for (const [a, color] of [[s.points, 0x2ecc71], [s.missed, 0xe5534b]] as const) {
+        const dots = new THREE.Points(geo(a), new THREE.PointsMaterial({ color, size: 8 * this.renderer.getPixelRatio(), sizeAttenuation: false }));
+        // yüzeyin içinde kaybolmasın
+        dots.position.z = -this.radius * 0.003;
+        g.add(dots);
+      }
+      this.scene.add(g);
+    }
+    this.dirty = true;
+  }
+
   /** Parçayı yerine koyar; null gizler */
   placeGhost(p: PartPlace | null, color: string) {
     if (p) {
@@ -2901,7 +2949,7 @@ export class SceneView {
   /** PNG ekran görüntüsü */
   snapshot(): string {
     // tutamaçlar ve vurgular görüntüye girmez
-    const extras = [...(this.cuts ? [this.cuts.group] : []), this.rests, this.tc.getHelper(), this.turner.group, this.cutMove.getHelper(), this.cutTurn.group, this.pullMove.getHelper(), this.partMove.getHelper(), this.highlight, this.picked, this.ghost, ...(this.pattern ? [this.pattern] : []), this.frame, this.brush, this.grabLine, ...(this.measure ? [this.measure.group] : []), ...(this.conn ? [this.conn.group] : []), ...(this.cut ? [this.cut.group] : [])];
+    const extras = [...(this.cuts ? [this.cuts.group] : []), this.rests, this.tc.getHelper(), this.turner.group, this.cutMove.getHelper(), this.cutTurn.group, this.pullMove.getHelper(), this.partMove.getHelper(), this.highlight, this.picked, this.ghost, ...(this.supports ? [this.supports] : []), ...(this.pattern ? [this.pattern] : []), this.frame, this.brush, this.grabLine, ...(this.measure ? [this.measure.group] : []), ...(this.conn ? [this.conn.group] : []), ...(this.cut ? [this.cut.group] : [])];
     const vis = extras.map((o) => o.visible);
     extras.forEach((o) => (o.visible = false));
     this.renderer.render(this.scene, this.camera);

@@ -116,6 +116,14 @@ html.light .viewport-bg {
   gap: 14px;
   font-size: 18px;
 }
+.boot img:first-child {
+  animation: boot-pop 0.5s cubic-bezier(0.3, 1.5, 0.6, 1) both;
+}
+.boot .maker {
+  animation: boot-wipe 0.6s 0.35s ease-out both;
+  height: 24px;
+  margin-top: 10px;
+}
 .boot i {
   width: 140px;
   height: 3px;
@@ -135,5 +143,33 @@ html.light .viewport-bg {
 @keyframes boot {
   to {
     transform: translateX(150%);
+  }
+}
+
+/* süresi bilinmeyen iş: çubuk gidip gelir */
+.bar-slide {
+  animation: bar-slide 1.3s ease-in-out infinite alternate;
+}
+@keyframes bar-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(200%);
+  }
+}
+
+@keyframes boot-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes boot-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }

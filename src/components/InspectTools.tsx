@@ -7,6 +7,7 @@ import { fmtNum, fmtShort } from "../lib/format";
 import { toRanges } from "../lib/topology";
 import { useArea } from "./AreaBrush";
 import { Apply, Check, Field, Hint, Num, Seg, Slider, SmallBtn } from "./controls";
+import { Waiting } from "./Waiting";
 import type { ToolProps } from "./OptionsPanel";
 
 /** Kesit görünümü: modeli değiştirmez, araç kapanınca biter */
@@ -23,7 +24,7 @@ export function Section({ stats, view }: ToolProps) {
   return (
     <>
       <Field label={t.optAxis}>
-        <Seg value={axis} options={AXES.map((a, v) => ({ v, label: a }))} onChange={setAxis} />
+        <Seg value={axis} def={1} label={t.optAxis} options={AXES.map((a, v) => ({ v, label: a }))} onChange={setAxis} />
       </Field>
       <Field label={t.secInside}>
         <Seg value={raw ? "raw" : "full"} def="full" label={t.secInside} options={[{ v: "raw", label: t.secRaw }, { v: "full", label: t.secFull }]} onChange={(v) => setRaw(v === "raw")} />
@@ -96,7 +97,7 @@ export function Thickness({ stats, view, target, busy, run, stale }: ToolProps) 
   return (
     <>
       <Slider label={t.thMin} value={wall} def={0.8} onChange={setWall} min={0.1} max={10} step={0.1} unit=" mm" />
-      {error ? <span className="text-[12px] text-bad">{error}</span> : !all && <Hint>{t.working}</Hint>}
+      {error ? <span className="text-[12px] text-bad">{error}</span> : !all && <Waiting text={t.waitThick} />}
       {all && (
         <>
           <Field label={t.thLeast}>
@@ -144,6 +145,7 @@ export function Deform({ stats, target, busy, run, view, done }: ToolProps) {
     <>
       <Seg
         value={kind}
+        def="twist"
         options={[
           { v: "twist", label: t.defTwist },
           { v: "bend", label: t.defBend },
@@ -152,7 +154,7 @@ export function Deform({ stats, target, busy, run, view, done }: ToolProps) {
         onChange={setKind}
       />
       <Field label={t.optAxis}>
-        <Seg value={axis} options={AXES.map((a, v) => ({ v, label: a }))} onChange={setAxis} />
+        <Seg value={axis} def={size[2] > size[long] * 0.8 ? 2 : long} label={t.optAxis} options={AXES.map((a, v) => ({ v, label: a }))} onChange={setAxis} />
       </Field>
       <Slider label={kind === "taper" ? t.defTop : t.optAngle} value={amount} def={{ twist: 90, bend: 45, taper: 60 }[kind]} onChange={set} min={lo} max={hi} step={kind === "taper" ? 1 : 5} unit={kind === "taper" ? "%" : "°"} />
       {kind === "bend" && (

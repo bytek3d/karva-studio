@@ -9,6 +9,9 @@ export function fmtNum(n: number, digits = 2): string {
 /** En çok `digits` basamak; sondaki sıfırlar yazılmaz */
 export const fmtShort = (n: number, digits = 2) => n.toLocaleString(locale, { maximumFractionDigits: digits });
 
+/** Yazma kutusu için: binlik ayraç yok */
+export const fmtPlain = (n: number, digits = 2) => n.toLocaleString(locale, { maximumFractionDigits: digits, useGrouping: false });
+
 export function fmtInt(n: number): string {
   return n.toLocaleString(locale);
 }

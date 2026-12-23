@@ -27,6 +27,13 @@
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https://api.github.com"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk1QUVFMTYwMDBDRDM5NkEKUldScU9jMEFZT0d1bGNPQkFBdk1HWnFTU0RkeEpMbWUwRzBXYXpTUDluK0d1WVpyU1habFV3ek0K",
+      "endpoints": ["https://github.com/bytek3d/karva-studio/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg", "deb", "appimage"],

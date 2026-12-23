@@ -53,7 +53,8 @@ export const RIBBON: RibbonTab[] = [
         key: "grpPlate",
         tools: [
           { id: "layFlat", key: "toolLayFlat", shortcut: "l" },
-          { id: "autoOrient", key: "toolAutoOrient", op: { op: "autoOrient" } },
+          { id: "autoOrient", key: "toolAutoOrient" },
+          { id: "support", key: "toolSupport" },
           { id: "dropToPlate", key: "toolDropToPlate", op: { op: "dropToPlate" } },
           { id: "center", key: "toolCenter", op: { op: "center" } },
         ],

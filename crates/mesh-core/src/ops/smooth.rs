@@ -47,8 +47,10 @@ pub fn smooth_keep(m: &mut Mesh, iterations: u32, strength: f32, keep: Option<f3
     let lambda = strength.clamp(0.01, 0.7);
     // Taubin: λ ile büzül, μ ile geri şiş (kpb = 0.1)
     let mu = 1.0 / (0.1 - 1.0 / lambda);
-    for _ in 0..iterations.clamp(1, 200) {
-        crate::cancel::check();
+    let meter = crate::cancel::Meter::new();
+    let rounds = iterations.clamp(1, 200);
+    for i in 0..rounds {
+        meter.at(0.4 + 0.6 * i as f32 / rounds as f32);
         laplace(m, &adj, &fixed, lambda);
         laplace(m, &adj, &fixed, mu);
     }

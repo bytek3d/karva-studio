@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FolderOpen, Save, Eye, PenTool, Sun, Moon, Info, X, Upload, Languages, Settings, Download, Sparkles, Copy } from "lucide-react";
 import { Viewport, type ViewportHandle } from "./components/Viewport";
 import { ViewCube } from "./components/ViewCube";
+import { Waiting } from "./components/Waiting";
 import { ViewToolbar } from "./components/ViewToolbar";
 import { LayerSlider } from "./components/LayerSlider";
 import { ObjectList } from "./components/ObjectList";
@@ -20,13 +21,14 @@ import { canEditPart, choosePart, dumpParts, endResume, forgetPart, loadParts, p
 import { OptionsPanel } from "./components/OptionsPanel";
 import { Ribbon } from "./components/Ribbon";
 import { SaveDialog, type SaveKind } from "./components/SaveDialog";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { AskSave, type AskAnswer } from "./components/AskSave";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SlicerButton } from "./components/SlicerButton";
 import { Assistant } from "./components/Assistant";
 import { useLatest } from "./components/controls";
 import type { Host } from "./lib/assistant";
-import { Button, Divider, IconButton, Logo, Spinner } from "./components/ui";
+import { Button, Divider, IconButton, Logo } from "./components/ui";
 import { dictionaries, fmt, I18nContext, initialLang, saveLang, type Lang } from "./lib/i18n";
 import * as api from "./lib/api";
 import { setErrorLang } from "./lib/errors";
@@ -43,7 +45,7 @@ const sceneObjects = (o: api.ObjectInfo[]) => o.map(({ stats: s }) => ({ faces: 
 const READ_EXTS = ["3bc", "stl", "obj", "ply", "off", "3mf", "step", "stp", "xyz", "pts", "asc", "pcd"];
 
 /** Hemen uygulananlar: tablaya yerleşim, fırça ve sonucu zaten modelin üstünde görünen araçlar. Kalanı önce önizlenir */
-const DIRECT = ["move", "rotate", "place", "center", "dropToPlate", "layFlatFace", "layDir", "autoOrient", "arrange", "duplicate", "removeObject", "splitObject", "mergeObjects", "paint", "sculpt", "clay", "fillRegion", "fillShell", "deform"];
+const DIRECT = ["move", "rotate", "place", "center", "dropToPlate", "layFlatFace", "layDir", "arrange", "duplicate", "removeObject", "splitObject", "mergeObjects", "paint", "sculpt", "clay", "fillRegion", "fillShell", "deform", "support"];
 const showsFirst = (op: api.EditOp) => !DIRECT.includes(op.op) && !(op.op === "addShape" && (op.mode ?? "new") === "new");
 
 export default function App() {
@@ -69,6 +71,9 @@ export default function App() {
   const [version, setVersion] = useState("");
   /** daha yeni yayının etiketi */
   const [update, setUpdate] = useState<string | null>(null);
+  const [canUpdate, setCanUpdate] = useState(false);
+  /** güncelleme penceresi açık: yeni sürümün etiketi */
+  const [updating, setUpdating] = useState<string | null>(null);
   const [sceneOpts, setSceneOpts] = useState<SceneOptions>({ wireframe: false, smooth: true, plate: true, axes: false, dark, openEdges: true });
   const [slicing, setSlicing] = useState(false);
   const [hist, setHist] = useState({ canUndo: false, canRedo: false });
@@ -173,9 +178,18 @@ export default function App() {
     }
   }, [settle]);
 
+  /** kendini yenileyemeyen kopyada (taşınabilir, .deb) yayın sayfası açılır */
+  const showUpdate = (tag: string) => {
+    if (!canUpdate) return void api.openRelease(tag).catch((e) => notify(String(e), true));
+    setSettingsOpen(false);
+    setUpdating(tag);
+  };
+
   // durdurulabilir işler (açma, ekleme, düzenleme): Esc hepsini durdurur
   const jobs = useRef(0);
   const [stoppable, setStoppable] = useState(false);
+  /** ekranda dosyanın kaba hali var, tam model geliyor */
+  const [rough, setRough] = useState(false);
   const job = useCallback(async <R,>(p: Promise<R>): Promise<R> => {
     jobs.current++;
     setStoppable(true);
@@ -216,6 +230,20 @@ export default function App() {
       if (!(await mayLeave())) return false;
       dropPreview();
       setBusy(t.loading);
+      // büyük dosyada tam model okunurken kaba hali görünür; araçlar tam model gelince açılır
+      let look: "wait" | "shown" | "over" = "wait";
+      api
+        .quickLook(path)
+        .then((b) => {
+          if (!b || look !== "wait") return;
+          look = "shown";
+          setTool(null);
+          vp.current?.view()?.setObjects([], null);
+          vp.current?.view()?.setMesh(b);
+          setRough(true);
+          setBusy(t.waitFull);
+        })
+        .catch(() => {});
       try {
         const r = await job(api.openFile(path));
         const ui = (r.ui ?? {}) as { ops?: unknown; parts?: unknown };
@@ -226,8 +254,11 @@ export default function App() {
         setTool(null);
         setHist({ canUndo: false, canRedo: false });
         const buf = await api.meshBuffers();
+        const had = (look as string) === "shown";
+        look = "over";
         vp.current?.view()?.setObjects(sceneObjects(r.objects), null);
-        vp.current?.view()?.setMesh(buf);
+        // kaba görünümde seçilen bakış korunur
+        vp.current?.view()?.setMesh(buf, !had);
         setObjects(r.objects);
         setLayers(r.layers);
         setSelected(null);
@@ -242,9 +273,22 @@ export default function App() {
         getCurrentWindow().setTitle(`${r.name} — Karva Studio`).catch(() => {});
         return true;
       } catch (e) {
+        const had = (look as string) === "shown";
+        look = "over";
         fail(e);
+        // açılamadı: kaba görünüm kalkar, önceki model geri gelir
+        if (had) {
+          const v = vp.current?.view();
+          if (live.current.stats) {
+            const buf = await api.meshBuffers().catch(() => null);
+            v?.setObjects(sceneObjects(live.current.objects), live.current.selected);
+            if (buf) v?.setMesh(buf);
+          } else v?.clear();
+        }
         return false;
       } finally {
+        look = "over";
+        setRough(false);
         setBusy(null);
       }
     },
@@ -262,6 +306,7 @@ export default function App() {
       .launchInfo()
       .then((info) => {
         setVersion(info.version);
+        setCanUpdate(info.canUpdate);
         if (info.file) loadRef.current(info.file);
         // çevrimdışıyken ya da yayın yokken sessiz kalır
         if (autoCheck()) checkOnStart(info.version).then((r) => r.kind === "new" && setUpdate(r.tag)).catch(() => {});
@@ -416,6 +461,7 @@ export default function App() {
       if (op.op === "fixNormals") return fmt(t.repFlipped, { n });
       if (op.op === "removeSmallShells") return fmt(t.repShells, { n });
       if (op.op === "splitObject") return fmt(t.repSplit, { n });
+      if (op.op === "support") return n ? fmt(t.repSupport, { n }) : "";
       if (op.op === "boolean" && n) return fmt(t.repUnion, { n: n + 1 });
       if (op.op === "hollow") return fmt(t.repHollow, { n });
       if (rep.plate) {
@@ -529,6 +575,8 @@ export default function App() {
     if (!shown || ask) return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Enter" && e.key !== "Escape") return;
+      // değer yazılıyor: Enter önizlemeyi değil değeri işler
+      if (e.target instanceof HTMLElement && e.target.matches("[data-typing]")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.key === "Enter") waiting.current?.(true);
@@ -638,6 +686,34 @@ export default function App() {
     [view]
   );
 
+  /** destek katmanı seçili modelin mi; ayrı duran destek seçiliyken de asıl modelin katmanıdır */
+  const mine = useCallback(
+    (l: api.LayerInfo) => {
+      const real = objects.filter((x) => !/ - (Destek|Support)$/.test(x.name));
+      const name = selected === null ? null : objects[selected]?.name;
+      return real.length < 2 || l.target === name || (!!l.target && !!name?.startsWith(`${l.target} - `));
+    },
+    [objects, selected]
+  );
+  /** Taşı / döndür / ölçekle: seçili modele uygulanmış olanların hepsini kaldırır */
+  const undoTool = useMemo(() => {
+    const ids = ["move", "rotate", "scale"].includes(tool ?? "") ? layers.filter((l) => l.op === tool && l.on && (objects.length < 2 || l.target === (selected === null ? null : objects[selected]?.name))).map((l) => l.id) : [];
+    if (!ids.length) return undefined;
+    return async () => {
+      setBusy(t.working);
+      try {
+        dropPreview();
+        let r: api.EditResult | null = null;
+        for (const id of ids) r = await job(api.setLayer(id, null));
+        if (r) await applyResult(r, true);
+      } catch (e) {
+        fail(e);
+      } finally {
+        setBusy(null);
+      }
+    };
+  }, [tool, layers, objects, selected, applyResult, dropPreview, job, fail, t]);
+
   const pickTool = useCallback(
     (x: Tool, toggle = false) => {
       if (x.action === "add") return void pickAdd();
@@ -648,13 +724,16 @@ export default function App() {
         run(x.op);
         return;
       }
+      // desteği olan modelde ikinci kat örülmesin: var olan katman düzenlemeye açılır
+      const old = x.id === "support" && tool !== "support" ? [...layers].reverse().find((l) => l.op === "support" && l.on && !l.error && editable(l) && mine(l)) : undefined;
+      if (old) return void editPart(old.id);
       // tek modele uygulanan araçta seçim yoksa ilk model seçilir
       if (["cut", "duplicate"].includes(x.id) && objects.length > 1 && selected === null) select(0);
       setCutAt(null);
       setToolHit(null);
       setTool((cur) => (toggle && cur === x.id ? null : x.id));
     },
-    [run, objects.length, selected, select, pickAdd]
+    [run, objects.length, selected, select, pickAdd, layers, tool, editPart, mine]
   );
   const setColor = (c: string) => setColors([c, colors[1]]);
 
@@ -904,6 +983,7 @@ export default function App() {
                 toolHit={toolHit}
                 done={() => setTool(null)}
                 stale={dropPreview}
+                original={undoTool}
               />
             )}
 
@@ -988,11 +1068,10 @@ export default function App() {
             )}
 
             {busy && (
-              <div className="absolute inset-0 grid place-items-center bg-bg/40 ">
+              <div className={`absolute inset-0 grid ${rough ? "items-end justify-items-center pb-6" : "place-items-center bg-bg/40"}`}>
                 <div className="glass flex items-center gap-3 rounded-xl px-4 py-3 shadow-md">
-                  <Spinner />
-                  {busy}
-                  {stoppable && <Button onClick={() => api.cancelWork().catch(() => {})}>{t.stop}</Button>}
+                  <Waiting text={busy} />
+                  {stoppable && <Button className="shrink-0 whitespace-nowrap" onClick={() => api.cancelWork().catch(() => {})}>{t.stop}</Button>}
                 </div>
               </div>
             )}
@@ -1050,8 +1129,8 @@ export default function App() {
             {update && (
               <button
                 type="button"
-                title={t.updateOpen}
-                onClick={() => api.openRelease(update).catch((e) => notify(String(e), true))}
+                title={canUpdate ? t.updInstall : t.updateOpen}
+                onClick={() => showUpdate(update)}
                 className="flex items-center gap-1 font-semibold text-accent hover:underline"
               >
                 <Download size={12} />
@@ -1107,7 +1186,8 @@ export default function App() {
             fit={() => view()?.setView("iso")}
           />
         )}
-        {settingsOpen && <SettingsDialog lang={lang} version={version} gpu={view()?.gpu() ?? ""} onUpdate={setUpdate} onClose={() => setSettingsOpen(false)} notify={notify} />}
+        {settingsOpen && <SettingsDialog lang={lang} version={version} gpu={view()?.gpu() ?? ""} onUpdate={setUpdate} canUpdate={canUpdate} onShow={showUpdate} onClose={() => setSettingsOpen(false)} notify={notify} />}
+        {updating && <UpdateDialog tag={updating} version={version} ready={mayLeave} onClose={() => setUpdating(null)} />}
         {ask && <AskSave name={file?.name ?? ""} pattern={ask.pattern} onAnswer={ask.answer} />}
         {saveOpen && file && (
           <SaveDialog initial={file.project ? "3bc" : file.format} hasColors={!!stats?.hasColors} onCancel={() => { setSaveOpen(false); endSave(false); }} onSave={async (f, o) => endSave(await doSave(f, o))} />

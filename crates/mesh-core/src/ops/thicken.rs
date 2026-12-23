@@ -143,8 +143,9 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thicke
     }
     // onarım yüz numaralarını değiştirir: alan yeriyle tutulur
     let area = (!sel.is_empty()).then(|| Surface::of(sel.iter().map(|&f| m.tri(f as usize)).collect()));
+    let p = crate::cancel::Meter::new();
     if !crate::stats::compute(m).watertight {
-        repair::auto_repair(m);
+        p.span(0.0, 0.25, || repair::auto_repair(m));
     }
     let first = thin(m, min * 0.95).0;
     let mut rebuilt = None;
@@ -174,7 +175,7 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thicke
     let Some((off, rim)) = offsets(&fine, &s, min, if soft { 0.25 } else { 1.0 }, h, floor, area.as_ref()) else {
         return Err(format!("{min} mm'den ince yer yok"));
     };
-    crate::cancel::check();
+    p.at(0.4);
     let n = size.map(|x| (x / h) as usize + 6);
     if n.iter().map(|&x| x as f64).product::<f64>() > MAX_CELLS * 4.0 {
         return Err("Model bu işlem için çok ince uzun".into());
@@ -182,9 +183,9 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thicke
     let lo = m.aabb().min;
     let g = Grid { n, o: [0, 1, 2].map(|i| lo[i] - min / 2.0 - h * [2.371, 2.293, 2.417][i]), h };
     let ins = hollow::inside(m, &g);
-    crate::cancel::check();
+    p.at(0.45);
     let (mut d, near) = hollow::nearest(&fine, &g, 1.6 * min + 2.5 * h);
-    crate::cancel::check();
+    p.at(0.55);
     let whole = d.clone();
     d.par_iter_mut().enumerate().for_each(|(x, d)| {
         let f = near[x] as usize;
@@ -218,7 +219,7 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thicke
         }
     });
     let mut b = hollow::isosurface(&g, &d);
-    crate::cancel::check();
+    p.at(0.62);
     b.faces.iter_mut().for_each(|t| t.swap(1, 2));
     if b.faces.is_empty() {
         return Err(format!("{min} mm'den ince yer yok"));
@@ -228,13 +229,13 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thicke
     let done = if boolean::crosses_itself(m) {
         None
     } else {
-        b = lighter(b, 3);
+        b = p.span(0.62, 0.8, || lighter(b, 3));
         if let Some(c) = color {
             super::color::fill(&mut b, c);
         }
         boolean::boolean(m, &b, boolean::Kind::Union).ok()
     };
-    crate::cancel::check();
+    p.at(0.82);
     match done {
         Some(r) => *m = r,
         None => {
@@ -248,7 +249,7 @@ pub fn thicken(m: &mut Mesh, min: f32, soft: bool, sel: &[u32]) -> Result<Thicke
             let mut all = hollow::isosurface(&g, &d);
             all.faces.iter_mut().for_each(|t| t.swap(1, 2));
             repair::remove_small_shells(&mut all, 0.2);
-            *m = lighter(all, 4);
+            *m = p.span(0.85, 0.96, || lighter(all, 4));
             if let Some(c) = color {
                 super::color::fill(m, c);
             }

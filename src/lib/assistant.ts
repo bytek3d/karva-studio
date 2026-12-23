@@ -7,7 +7,9 @@ import type { Hit, SceneView, ViewName } from "./scene";
 import { hexToRgba, RIBBON } from "./tools";
 import { toRanges } from "./topology";
 import type { T } from "./i18n";
+import { supportDefaults } from "./support";
 import { partPlan } from "../components/PartTools";
+import { THREAD_GAP, THREADS } from "./threads";
 import { texturePlan } from "../components/TexturePanel";
 
 /**
@@ -103,6 +105,20 @@ export function parseReply(raw: string): { say: string; actions: Action[] } {
     if (from > 2000) break;
   }
   return { say: text.slice(0, 4000), actions: [] };
+}
+
+/** Dişli delik: `diameter` standart bir M ölçüsü olmalı */
+function threadArgs(a: Args) {
+  if (!a.bool("thread", false)) return {};
+  const pitch = THREADS.find((x) => x[0] === a.num("diameter", 0.1, 1000))?.[1];
+  if (!pitch) throw new Error(`diameter: dişli delikte şunlardan biri olmalı: ${THREADS.map((x) => x[0]).join(", ")}`);
+  return { thread: { pitch, gap: a.num("allowance", 0, 2, THREAD_GAP) } };
+}
+
+/** Verilmeyen ayar modelin boyuna göre seçilir */
+function supportArgs({ a, stats }: { a: Args; stats: MeshStats }) {
+  const d = supportDefaults([0, 1, 2].map((i) => stats.aabb.max[i] - stats.aabb.min[i]) as Vec3, a.one("kind", ["tree", "pillar", "wall"] as const, "tree"));
+  return { ...d, angle: a.num("angle", 0, 90, d.angle), spacing: a.num("spacing", 0.8, 100, d.spacing), gap: a.num("gap", 0, 3, d.gap), roof: a.num("interface", 0, 10, 0), floor: a.num("interfaceBottom", 0, 10, 0), plateOnly: a.bool("plateOnly", false), critical: a.bool("critical", false), skipBridges: a.bool("skipBridges", false), separate: a.bool("separate", false) ? "Destek" : null };
 }
 
 /** İşlemin ayarlarını okur; yanlış tür ya da sınır dışı değer ajana hata olarak döner */
@@ -210,7 +226,8 @@ const COMMANDS: Record<string, (c: Ctx) => EditOp | Promise<EditOp>> = {
   place: plain({ op: "place" }),
   center: plain({ op: "center" }),
   dropToPlate: plain({ op: "dropToPlate" }),
-  autoOrient: plain({ op: "autoOrient" }),
+  autoOrient: (c) => ({ op: "autoOrient", goal: c.a.one("goal", ["balanced", "support", "strength", "surface", "base", "height"] as const, "balanced") }),
+  support: (c) => ({ op: "support", options: supportArgs(c) }),
   layFlat: (c) => ({ op: "layFlatFace", face: hitOn(c, c.a.one("side", SIDES)).face }),
   arrange: plain({ op: "arrange" }),
   duplicate: (c) => (single(c), { op: "duplicate", count: Math.round(c.a.num("count", 1, 100, 1)) }),
@@ -249,7 +266,7 @@ const COMMANDS: Record<string, (c: Ctx) => EditOp | Promise<EditOp>> = {
   },
   drill: (c) => {
     const h = hitOn(c, c.a.one("side", SIDES));
-    return { op: "drill", point: h.point.toArray(), normal: h.normal.toArray(), diameter: c.a.num("diameter", 0.1, 1000), depth: c.a.num("depth", 0, FAR, 0), sides: Math.round(c.a.num("sides", 0, 64, 0)) };
+    return { op: "drill", point: h.point.toArray(), normal: h.normal.toArray(), diameter: c.a.num("diameter", 0.1, 1000), depth: c.a.num("depth", 0, FAR, 0), sides: Math.round(c.a.num("sides", 0, 64, 0)), ...threadArgs(c.a) };
   },
   pushPull: (c) => ({ op: "pushPull", face: hitOn(c, c.a.one("side", SIDES)).face, distance: c.a.num("distance", -1000, 1000) }),
   deform: ({ a }) => {

@@ -248,9 +248,63 @@ pub fn encode_png(img: &Image) -> Vec<u8> {
     out
 }
 
+/// 8 bit RGBA, geçmesiz PNG: (en, boy, RGBA). Uygulamanın kendi görselleri için
+pub fn decode_png(d: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    let int = |at: usize| Some(u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize);
+    if d.get(24..29)? != [8, 6, 0, 0, 0] {
+        return None;
+    }
+    let (w, h) = (int(16)?, int(20)?);
+    let (mut at, mut z) = (8, Vec::new());
+    while let Some(n) = int(at) {
+        if d.get(at + 4..at + 8)? == b"IDAT" {
+            z.extend_from_slice(d.get(at + 8..at + 8 + n)?);
+        }
+        at += n + 12;
+    }
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).ok()?;
+    let row = w * 4;
+    if raw.len() != (row + 1) * h {
+        return None;
+    }
+    let mut out = vec![0u8; row * h];
+    for y in 0..h {
+        let line = &raw[y * (row + 1)..(y + 1) * (row + 1)];
+        for x in 0..row {
+            let a = if x >= 4 { out[y * row + x - 4] } else { 0 } as i32;
+            let b = if y > 0 { out[(y - 1) * row + x] } else { 0 } as i32;
+            let c = if x >= 4 && y > 0 { out[(y - 1) * row + x - 4] } else { 0 } as i32;
+            let add = match line[0] {
+                0 => 0,
+                1 => a,
+                2 => b,
+                3 => (a + b) / 2,
+                4 => {
+                    let (p, q, r) = ((b - c).abs(), (a - c).abs(), (a + b - 2 * c).abs());
+                    if p <= q && p <= r { a } else if q <= r { b } else { c }
+                }
+                _ => return None,
+            };
+            out[y * row + x] = line[x + 1].wrapping_add(add as u8);
+        }
+    }
+    Some((w, h, out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn png_reads_back() {
+        // toplamlar başka bir okuyucuyla alındı
+        for (d, sum) in [(&include_bytes!("../../../assets/bytek-dark.png")[..], 15301882u64), (include_bytes!("../../../assets/bytek-light.png"), 8015611)] {
+            let (w, h, p) = decode_png(d).unwrap();
+            assert_eq!((w, h, p.len()), (435, 112, 435 * 112 * 4));
+            assert_eq!(p.iter().map(|&x| x as u64).sum::<u64>(), sum);
+        }
+        assert!(decode_png(b"bozuk").is_none());
+    }
     use crate::io::tests::cube;
 
     #[test]

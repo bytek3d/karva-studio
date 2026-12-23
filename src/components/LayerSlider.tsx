@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Minus, Plus, X } from "lucide-react";
 import type { SceneView } from "../lib/scene";
 import type { MeshStats } from "../lib/api";
-import { fmtNum } from "../lib/format";
 import { useT } from "../lib/i18n";
-import { Num, Seg } from "./controls";
+import { Num, Seg, Typed } from "./controls";
 import { IconButton } from "./ui";
 
 /** Dilimleyicideki gibi katman kaydırıcısı: üstte kalan katmanlar gizlenir. Yalnız görünümdür */
@@ -45,10 +44,12 @@ export function LayerSlider({ stats, view, right, close }: { stats: MeshStats; v
       </div>
       <Seg value={raw ? "raw" : "full"} options={[{ v: "raw", label: t.secRaw }, { v: "full", label: t.secFull }]} onChange={(v) => setRaw(v === "raw")} />
       <div className="text-center tabular-nums">
-        <div className="font-semibold">
-          {at} / {count}
+        <div className="flex items-center justify-center gap-1 font-semibold">
+          <Typed label={t.lyTitle} value={at} digits={0} onCommit={(n) => go(Math.round(n))} /> / {count}
         </div>
-        <div className="text-muted">{fmtNum(Math.min(at * height, stats.aabb.max[2] - min), 2)} mm</div>
+        <div className="flex justify-center text-muted">
+          <Typed label="Z" value={Math.min(at * height, stats.aabb.max[2] - min)} digits={2} unit=" mm" onCommit={(mm) => go(Math.round(mm / height))} />
+        </div>
       </div>
       <IconButton icon={Plus} label={t.lyUp} size={14} disabled={at >= count} onClick={() => go(at + 1)} className="!h-6 !w-6" />
       <Track value={at} max={count} label={t.lyTitle} onChange={go} />

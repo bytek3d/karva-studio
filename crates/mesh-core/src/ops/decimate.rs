@@ -236,6 +236,7 @@ fn reduce_within(m: &mut Mesh, target: usize, locked: &[bool], tol: f64) -> usiz
     if m.faces.len() <= target.max(4) {
         return m.faces.len();
     }
+    let meter = crate::cancel::Meter::new();
     let mut d = Dec {
         pos: m.vertices.iter().map(|v| [v[0] as f64, v[1] as f64, v[2] as f64]).collect(),
         quad: vec![Q::default(); nv],
@@ -311,16 +312,18 @@ fn reduce_within(m: &mut Mesh, target: usize, locked: &[bool], tol: f64) -> usiz
         }
     }
     edges.sort_unstable();
+    meter.at(0.1);
     for (a, b) in edges.into_iter().filter(|e| !held(e.0) && !held(e.1)) {
         d.push(a, b);
     }
     let mut alive = d.faces.len();
+    let (first, left) = (alive, alive.saturating_sub(target).max(1) as f32);
     let mut cols = m.colors.clone();
     let mut step = 0u32;
     while alive > target {
         step = step.wrapping_add(1);
         if step % 4096 == 0 {
-            crate::cancel::check();
+            meter.at(0.2 + 0.75 * (first - alive) as f32 / left);
         }
         let Some(it) = d.heap.pop() else { break };
         let (a, b) = (it.a, it.b);

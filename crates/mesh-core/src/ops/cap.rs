@@ -13,7 +13,7 @@ const EXACT: usize = 2400;
 ///
 /// Tırtıklı kenarda dişin iki dibini bağlayan kısa bağ var olan yüzeyin (`on`) üstüne yatar, kapak duvara katlanır: `near`den
 /// kısa böyle bağlardan kaçınılır.
-fn least_area(p: &[[f32; 3]], at: &[usize], on: &Surface, near: f32, out: &mut Vec<[usize; 3]>) {
+fn least_area(p: &[[f32; 3]], at: &[usize], on: &Surface, near: f32, tell: &dyn Fn(f32), out: &mut Vec<[usize; 3]>) {
     let n = at.len();
     if n < 3 {
         return;
@@ -23,10 +23,10 @@ fn least_area(p: &[[f32; 3]], at: &[usize], on: &Surface, near: f32, out: &mut V
         for i in 0..EXACT {
             let mut part: Vec<usize> = at[stop(i)..stop(i + 1)].to_vec();
             part.push(at[stop(i + 1) % n]);
-            least_area(p, &part, on, near, out);
+            least_area(p, &part, on, near, &|_| (), out);
         }
         let main: Vec<usize> = (0..EXACT).map(|i| at[stop(i)]).collect();
-        return least_area(p, &main, on, near, out);
+        return least_area(p, &main, on, near, tell, out);
     }
     let cost = |a: usize, b: usize, c: usize| {
         let (a, b, c) = (p[at[a]], p[at[b]], p[at[c]]);
@@ -49,6 +49,9 @@ fn least_area(p: &[[f32; 3]], at: &[usize], on: &Surface, near: f32, out: &mut V
     let mut via = vec![0u32; n * n];
     for d in 2..n {
         crate::cancel::check();
+        // `d`. satırın işi (n - d) · d: toplamı üçüncü dereceden büyür
+        let x = d as f32 / n as f32;
+        tell(x * x * (3.0 - 2.0 * x));
         let row: Vec<(f32, u32)> = (0..n - d)
             .into_par_iter()
             .with_min_len(16)
@@ -88,7 +91,7 @@ fn least_area(p: &[[f32; 3]], at: &[usize], on: &Surface, near: f32, out: &mut V
 /// `seq` çokgenini (köşe tekrar edebilir) yeni köşe eklemeden kapatır. Kendine değen ya da kesişen çizgide de sonuç verir.
 pub(crate) fn span(p: &[[f32; 3]], seq: &[usize]) -> Vec<[usize; 3]> {
     let mut out = Vec::with_capacity(seq.len());
-    least_area(p, seq, &Surface::lines(std::iter::empty()), 0.0, &mut out);
+    least_area(p, seq, &Surface::lines(std::iter::empty()), 0.0, &|_| (), &mut out);
     // köprünün iki yanındaki sıfır alanlı üçgenler
     out.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
     out
@@ -97,8 +100,9 @@ pub(crate) fn span(p: &[[f32; 3]], seq: &[usize]) -> Vec<[usize; 3]> {
 /// `on` yüzeyinin açık kenarı olan `p` çizgisini kapatan yüzler (çizginin yönünde) ve eklenen iç köşeler. Yüzlerde önce `p`nin sırası, sonra yeni köşeler.
 pub(crate) fn cap(p: &[[f32; 3]], on: &Surface) -> (Vec<[f32; 3]>, Vec<[usize; 3]>) {
     let mut tris = Vec::with_capacity(p.len());
+    let meter = crate::cancel::Meter::new();
     let step = (0..p.len()).map(|i| len(sub(p[i], p[(i + 1) % p.len()]))).sum::<f32>() / p.len() as f32;
-    least_area(p, &(0..p.len()).collect::<Vec<_>>(), on, step * 20.0, &mut tris);
+    least_area(p, &(0..p.len()).collect::<Vec<_>>(), on, step * 20.0, &|f| meter.at(f * 0.8), &mut tris);
     let smooth = || -> Option<Mesh> {
         let mut m = Mesh::new(p.to_vec(), tris.iter().map(|t| t.map(|i| i as u32)).collect());
         let area: f32 = (0..m.faces.len()).map(|f| len(cross(sub(m.tri(f)[1], m.tri(f)[0]), sub(m.tri(f)[2], m.tri(f)[0]))) * 0.5).sum();

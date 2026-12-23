@@ -51,7 +51,7 @@ function Row({ icon: Icon, title, desc, on, onChange, disabled, children }: { ic
 }
 
 /** Güncelleme denetimi: anahtar hemen kaydedilir (Uygula'yı beklemez) */
-function UpdateRow({ version, onUpdate }: { version: string; onUpdate: (tag: string | null) => void }) {
+function UpdateRow({ version, canUpdate, onUpdate, onShow }: { version: string; canUpdate: boolean; onUpdate: (tag: string | null) => void; onShow: (tag: string) => void }) {
   const t = useT();
   const [on, setOn] = useState(autoCheck);
   const [busy, setBusy] = useState(false);
@@ -90,8 +90,8 @@ function UpdateRow({ version, onUpdate }: { version: string; onUpdate: (tag: str
           {t.updateNow}
         </Button>
         {found && (
-          <Button primary onClick={() => api.openRelease(found).catch((e) => setText(String(e)))}>
-            {t.updateOpen}
+          <Button primary onClick={() => onShow(found)}>
+            {canUpdate ? t.updInstall : t.updateOpen}
           </Button>
         )}
         {busy ? <Spinner /> : <span className="text-[12px] text-muted">{text}</span>}
@@ -134,9 +134,11 @@ export function SettingsDialog({
   version,
   gpu,
   onUpdate,
+  canUpdate,
+  onShow,
   onClose,
   notify,
-}: { lang: string; version: string; gpu: string; onUpdate: (tag: string | null) => void; onClose: () => void; notify: (t: string, bad?: boolean) => void }) {
+}: { lang: string; version: string; gpu: string; onUpdate: (tag: string | null) => void; canUpdate: boolean; onShow: (tag: string) => void; onClose: () => void; notify: (t: string, bad?: boolean) => void }) {
   const t = useT();
   const [st, setSt] = useState<api.IntegrationStatus | null>(null);
   const [form, setForm] = useState<Omit<api.IntegrationSettings, "lang"> | null>(null);
@@ -212,7 +214,7 @@ export function SettingsDialog({
         {/* sekmeler aynı hücrede: pencere yüksekliği sekme değişince oynamaz, kaydırma gerekmez */}
         <div className="grid min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
           <section role="tabpanel" className={`col-start-1 row-start-1 min-w-0 ${tab === "general" ? "" : "invisible"}`}>
-            <UpdateRow version={version} onUpdate={onUpdate} />
+            <UpdateRow version={version} canUpdate={canUpdate} onUpdate={onUpdate} onShow={onShow} />
             <SelectLimitRow />
             {st?.supported && form && (
               <div className="mt-2 flex items-start gap-3 rounded-xl border border-line bg-panel2/50 px-3 py-2.5">

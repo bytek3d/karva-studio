@@ -135,6 +135,73 @@ fn hull2(mut p: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     out
 }
 
+/// Kabuğun köşesi olabilecek noktalar. Büyük modelde her yönün en uç noktalarından kurulan
+/// kabuğun içinde kalanlar atılır; kesin kabuk kalanlardan kurulur
+pub(super) fn outer(m: &Mesh) -> Vec<[f32; 3]> {
+    use rayon::prelude::*;
+    if m.vertices.len() < 100_000 {
+        return m.vertices.clone();
+    }
+    let bb = m.aabb();
+    let (c, size) = (bb.center(), len(bb.size()));
+    let golden = std::f32::consts::PI * (3.0 - 5f32.sqrt());
+    const DIRS: usize = 256;
+    let dirs: Vec<[f32; 3]> = (0..DIRS)
+        .map(|i| {
+            let z = 1.0 - (2 * i + 1) as f32 / DIRS as f32;
+            let r = (1.0 - z * z).sqrt();
+            [r * (i as f32 * golden).cos(), r * (i as f32 * golden).sin(), z]
+        })
+        .collect();
+    // sık örülü modelde kabuk için her köşe gerekmez: her yönün en uç noktaları ile seyrek bir örnek yeter
+    let step = (m.vertices.len() / 250_000).max(1);
+    let far = |d: &[f32; 3]| m.vertices.iter().map(|v| dot(*v, *d)).enumerate().fold((0, f32::MIN), |s, x| if x.1 > s.1 { x } else { s }).0;
+    let mut left: Vec<[f32; 3]> = m.vertices.iter().step_by(step).copied().collect();
+    if step > 1 {
+        left.extend(dirs.par_iter().map(|d| m.vertices[far(d)]).collect::<Vec<_>>());
+    }
+    let mut dirs = dirs;
+    // her tur kabuk yüzlerinin yönünde daha uzağa bakar: kaba kabuk gerçeğine yaklaşır
+    for _ in 0..3 {
+        let was = left.len();
+        let Some((next, normals)) = shave(&left, &dirs, c, bb.min, size) else { break };
+        (left, dirs) = (next, normals);
+        if left.len() < 20_000 || left.len() * 10 > was * 9 {
+            break;
+        }
+    }
+    left
+}
+
+/// Noktaların `dirs` yönlerindeki uçlarından kurulan kabuğun dışında ya da üstünde kalanlar ve kabuğun yüz yönleri
+fn shave(all: &[[f32; 3]], dirs: &[[f32; 3]], c: [f32; 3], min: [f32; 3], size: f32) -> Option<(Vec<[f32; 3]>, Vec<[f32; 3]>)> {
+    use rayon::prelude::*;
+    let k = (1u64 << 20) as f64 / size as f64;
+    let far = |d: &[f32; 3]| all.iter().map(|v| dot(sub(*v, c), *d)).enumerate().fold((0, f32::MIN), |s, x| if x.1 > s.1 { x } else { s }).0;
+    let ends: Vec<[f32; 3]> = dirs.par_iter().map(|d| all[far(d)]).collect();
+    let q: Vec<[i64; 3]> = ends.iter().map(|v| [0, 1, 2].map(|i| ((v[i] - min[i]) as f64 * k).round() as i64)).collect::<HashSet<_>>().into_iter().collect();
+    // sık örülmüş düz tabanın ortasındaki noktalar da atılsın diye yalnız düzlemi aşanlar kalır (uçların kendisi eklenir)
+    let slack = -size * 3e-6;
+    let planes: Vec<([f32; 3], f32)> = hull(&q)
+        .iter()
+        .map(|(v, _)| {
+            // ince uzun yüzde f32 yönü sapar, düzlem gövdenin içinden geçerdi: tam sayılarla
+            let t = v.map(|i| q[i as usize]);
+            let (a, b) = ([0, 1, 2].map(|i| (t[1][i] - t[0][i]) as f64), [0, 1, 2].map(|i| (t[2][i] - t[0][i]) as f64));
+            let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            let n = n.map(|x| x / l);
+            (n.map(|x| x as f32), ((0..3).map(|i| n[i] * t[0][i] as f64).sum::<f64>() / k) as f32 - slack)
+        })
+        .collect();
+    if planes.len() < 4 {
+        return None;
+    }
+    let mut kept: Vec<[f32; 3]> = all.par_iter().filter(|v| planes.iter().any(|(n, d)| dot(*n, sub(**v, min)) > *d)).copied().collect();
+    kept.extend(&ends);
+    Some((kept, planes.into_iter().map(|x| x.0).collect()))
+}
+
 /// Oturma yüzeyleri, en genişten başlayarak. Çok dar ve çok küçükler atlanır
 pub fn rests(m: &Mesh) -> Vec<Rest> {
     let bb = m.aabb();
@@ -143,10 +210,11 @@ pub fn rests(m: &Mesh) -> Vec<Rest> {
         return Vec::new();
     }
     let k = (1u64 << 20) as f64 / size as f64;
-    let mut seen = HashSet::with_capacity(m.vertices.len());
+    let near = outer(m);
+    let mut seen = HashSet::with_capacity(near.len());
     let mut from = Vec::new();
     let mut p = Vec::new();
-    for v in &m.vertices {
+    for v in &near {
         let q = [0, 1, 2].map(|i| ((v[i] - bb.min[i]) as f64 * k).round() as i64);
         if seen.insert(q) {
             from.push(*v);
@@ -267,6 +335,26 @@ mod tests {
         assert!((10..40).contains(&n), "{n}");
         // küre her yerinden değer: tek tek küçük yüzler gösterilmez
         assert!(rests(&make(Shape::Cylinder, [20.0, 20.0, 30.0], 32).unwrap()).len() >= 34);
+    }
+
+    /// İç noktaları önceden atmak sonucu değiştirmez
+    #[test]
+    fn outer_keeps_the_same_rests() {
+        let mut m = make(Shape::Cylinder, [40.0, 30.0, 20.0], 48).unwrap();
+        m.translate([7.0, -3.0, 11.0]);
+        let was: Vec<_> = rests(&m).iter().map(|r| (r.dir, r.point)).collect();
+        let c = m.aabb().center();
+        let ring = m.vertices.clone();
+        for i in 1..=(120_000 / ring.len()) {
+            let t = 1.0 - i as f32 / 1e5 - 1e-4;
+            m.vertices.extend(ring.iter().map(|v| [0, 1, 2].map(|k| c[k] + (v[k] - c[k]) * t)));
+        }
+        let kept = outer(&m).len();
+        assert!(m.vertices.len() > 100_000 && kept < m.vertices.len() / 2, "{kept}");
+        // eşit genişlikteki yüzlerin sırası değişebilir
+        let now: Vec<_> = rests(&m).iter().map(|r| (r.dir, r.point)).collect();
+        assert_eq!(now.len(), was.len());
+        assert!(was.iter().all(|(d, p)| now.iter().any(|(e, q)| dot(*d, *e) > 0.99999 && dot(sub(*q, *p), *d).abs() < 0.01)));
     }
 
     #[test]

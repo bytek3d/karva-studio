@@ -21,4 +21,4 @@ Kurallar: cevaplar kısa ve Türkçe. Dış paket eklemeden önce sor. Bir şey 
 1. İskelet + görüntüleyici + okuma/yazma (bitti, 2026-12-20)
 2. Dosya yöneticisi önizlemesi (Windows ve Linux bitti; macOS Quick Look kaldı)
 3. Düzenleme araçları (bitti, 2026-12-21)
-4. Paketleme ve CI (ayarlar hazır, denenmedi); güncelleme denetimi bitti (GitHub Releases), uygulama içinden kurma kaldı
+4. Paketleme ve CI (ayarlar hazır, denenmedi); uygulama içinden güncelleme yazıldı (GitHub Releases), gerçek yayınla denenmedi

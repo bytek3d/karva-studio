@@ -662,6 +662,7 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
     if !(o.detail.is_finite() && o.detail >= 0.0 && o.base.is_finite() && (0.0..=1000.0).contains(&o.base)) {
         return Err("Geçersiz ölçü".into());
     }
+    let p = crate::cancel::Meter::new();
     let colored = m.colors.is_some();
     let mut it: Vec<Item> = (0..m.vertices.len())
         .map(|i| Item {
@@ -685,7 +686,7 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
         return Err("Noktalar bir hacim oluşturmuyor".into());
     }
     it = thin(it, least.max(o.detail) * 0.5);
-    check();
+    p.at(0.05);
     if it.len() <= K {
         return Err("Ayrıntı bu tarama için çok büyük".into());
     }
@@ -704,7 +705,7 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
     let mut space = gap(&it);
     if o.clean {
         it = clean(it, space.max(least));
-        check();
+        p.at(0.12);
         // uzaktaki noktalar gidince ızgara küçülebilir
         least = limit(&it);
         space = gap(&it);
@@ -714,7 +715,7 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
         it = thin(it, h * 0.5);
         space = gap(&it);
     }
-    check();
+    p.at(0.14);
     if it.len() <= K {
         return Err("Ayrıntı bu tarama için çok büyük".into());
     }
@@ -723,7 +724,7 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
         relief(&tree.it, h, space, o.base, o.smooth)?
     } else {
         let (nb, far) = tree.table();
-        check();
+        p.at(0.2);
         let mut fit: Vec<([f32; 3], [f32; 3])> = (0..nb.len()).into_par_iter().map(|i| plane(&tree.it, i, &nb[i])).collect();
         for _ in 0..o.smooth.min(5) {
             check();
@@ -733,9 +734,9 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
             });
             fit = (0..nb.len()).into_par_iter().map(|i| plane(&tree.it, i, &nb[i])).collect();
         }
-        check();
+        p.at(0.26);
         orient(&mut tree.it, &nb, fit.into_iter().map(|x| x.1).collect(), h, o.kind == Kind::Flat);
-        check();
+        p.at(0.33);
         let mut area: Vec<f32> = far.iter().map(|r| std::f32::consts::PI * r * r / K as f32).collect();
         let mut it = tree.it.clone();
         let (lo, hi) = bounds(&it);
@@ -749,6 +750,7 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
         }
         let g = Grid { n, o: [0, 1, 2].map(|k| lo[k] - pad - h * [0.371, 0.293, 0.417][k]), h };
         let mut f = solve(&it, &area, &g);
+        p.at(0.55);
         if o.kind == Kind::Flat {
             f.par_chunks_mut(n[0] * n[1]).enumerate().for_each(|(k, s)| {
                 let d = (g.o[2] + k as f32 * h - lo[2]) / h;
@@ -763,10 +765,10 @@ pub fn reconstruct(m: &mut Mesh, o: &Options) -> Result<(), String> {
     }
     // ızgaranın kalan izi; belirgin kenarlar yerinde kalır
     super::smooth::smooth_keep(&mut out, 3, 0.5, Some(45.0));
-    check();
+    p.at(0.65);
     // ızgara düz yerlerde gereğinden çok üçgen üretir
     let mut less = out.clone();
-    super::decimate::decimate(&mut less, out.faces.len() / 3);
+    p.span(0.65, 0.97, || super::decimate::decimate(&mut less, out.faces.len() / 3));
     let s = crate::stats::compute(&less);
     if s.watertight && s.flipped_edges == 0 {
         out = less;

@@ -33,7 +33,8 @@ Soru işaretli ayar isteğe bağlıdır.
 - `resize` {x?, y?, z?, keep?}: verilen ölçüye (mm) getirir. Tek ölçü verilirse oranlar korunur; `keep: false` yalnız o ekseni değiştirir.
 - `mirror` {axis: "x"|"y"|"z"}
 - `place`: tablanın ortasına koyar. `center`: yalnız ortalar. `dropToPlate`: tablaya oturtur.
-- `autoOrient`: baskı için en uygun duruşu bulur. `layFlat` {side}: o yüzü tablaya yatırır.
+- `support` {kind?: "tree"|"pillar"|"wall", angle?: 40, spacing?, gap?: 0.2, interface?: 0, interfaceBottom?: 0, plateOnly?, critical?, skipBridges?, separate?}: sarkan yerlere baskı desteği ekler (mm, derece). `interface` desteğin üstündeki sık çizgi katmanının kalınlığı (ör. 0.6), `interfaceBottom` modelin üstüne basan ayağın altındakidir. `critical` yalnız havada başlayan ve çok uzayan yerler, `skipBridges` iki yanı tutulan kısa geçişler desteksiz, `separate` destek ayrı model olur (yoksa modele eklenir). Önce modeli yönlendir, en son destek ekle.
+- `autoOrient` {goal?: "balanced"|"support"|"strength"|"surface"|"base"|"height"}: baskı duruşu; sırasıyla dengeli, az destek, sağlamlık, düzgün yüzey, geniş taban, alçak. `layFlat` {side}: o yüzü tablaya yatırır.
 - `arrange`: modelleri tablaya dizer. `duplicate` {count?}: kopyalar. `remove`: modeli siler. `split`: ayrı parçaları ayrı model yapar. `merge`: modelleri tek model altında toplar (gövdeler iç içe kalır).
 - `splitPlate` {size?: [x, y, z], margin?: mm, joint?: "none"|"pin"|"dowel"|"snap"}: büyük modeli yazıcı tablasına sığan, birbirine geçen parçalara ayırır. `size` tabla ölçüsüdür; verilmezse kullanıcının son seçtiği yazıcı kullanılır.
 
@@ -50,7 +51,7 @@ Soru işaretli ayar isteğe bağlıdır.
 ### Şekil verme
 - `hollow` {wall}: içini boşaltır, duvar kalınlığı mm. İçi görünmez; reçine baskıda ayrıca delik gerekir.
 - `cut` {axis: "x"|"y"|"z", at, keep?: "both"|"below"|"above"}: `at` konumundan keser. "below" küçük değerli tarafı bırakır.
-- `drill` {side, u?, v?, diameter, depth?, sides?}: delik; `depth` 0 ya da yoksa boydan boya, `sides` 0 daire, 6 altıgen.
+- `drill` {side, u?, v?, diameter, depth?, sides?}: delik; `depth` 0 ya da yoksa boydan boya, `sides` 0 daire, 6 altıgen. `thread: true` ile metrik diş açılır; `diameter` vidanın ölçüsüdür (M6 için 6), `allowance?` baskı payı mm (0.3).
 - `pushPull` {side, u?, v?, distance}: düz yüzeyi dışarı (+) ya da içeri (-) taşır.
 - `deform` {kind: "twist"|"bend"|"taper", amount, axis?: "z", dir?}: burma (derece), bükme (derece, `dir` yönü), daraltma (tepenin eni, 1 = aynı).
 

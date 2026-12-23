@@ -1,6 +1,7 @@
 //! 3B dosya okuma / yazma: STL, OBJ, PLY, OFF, 3MF (STEP ayrı: `crate::step`).
 //! Okunan model mm'ye çevrilir, çokgenler yelpaze ile üçgenlenir, köşeler 1 mikronda kaynaklanır.
 
+pub mod quick;
 mod obj;
 mod off;
 mod ply;

@@ -37,11 +37,9 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Çoklu modelde bağlantılı kesme önizlemesi diğer modelleri de kırpılmış gösterir (yalnız görüntü).
 
 ## 3. 4. aşama: otomatik güncelleme
-- Denetim hazır (2026-12-21): son yayına bakar, sayfasını açar. Depo gizliyken 404 döner, "yayın yok" der; herkese açılınca kendiliğinden çalışır.
-- [ ] Depo açılıp ilk yayın çıkınca gerçek yayınla dene (etiket `v1.2.3` biçiminde; taslak ve ön sürüm görünmez).
-- [ ] İsteğe bağlı: uygulama içinden indirip kurma, `tauri-plugin-updater`. **Dış paket: eklemeden önce kullanıcıya sor.**
-  - İmza anahtarı `tauri signer generate`. Gizli anahtar depoya girmez, GitHub Secrets'a konur.
-  - `latest.json` uç noktası Releases'te.
+- Kod hazır (2026-12-23): uygulama yayını izler, indirir, imzasını denetler, kurar (`src-tauri/src/update.rs`, `UpdateDialog.tsx`). Yerel sahte yayınla denendi: indirme, yüzde, durdurma, kaydetme sorusu, bağlantı yok, paket yok, bozuk imza, açık ikinci pencere, kurulum programının başlaması. Paketleme imzayı üretiyor.
+- [ ] İlk yayından önce kullanıcı imza anahtarını GitHub Secrets'a `TAURI_SIGNING_PRIVATE_KEY` adıyla ekler (yoksa CI paketlemede durur).
+- [ ] Depo açılıp ilk yayın çıkınca gerçek yayınla dene: kurulu 0.x → 0.y; macOS ve AppImage hiç denenmedi. 0.2.2 ve öncesi kendini yenileyemez, elle kurulur.
 
 ## 4. macOS Quick Look
 - [ ] Quick Look önizleme ve küçük resim eklentisi. Apple, app extension'ları (QLPreviewProvider / QLThumbnailProvider) Swift/ObjC kabuğu ile istiyor. "Yalnız Rust" kuralı nedeniyle önce kullanıcıya sor: ince Swift kabuğu + Rust `render.rs`'i çağıran staticlib.
@@ -84,3 +82,5 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-23 (3): açık kenar görünümü, katman kaydırıcısı, "Uçları kapat" (tarama boş kalır), Kırığı tamamla (simetri, düz yüzler, çevre, çizim), Tablaya böl (yazıcı listesi, pinli), dosya açılınca tablaya ortalama. Bilinen: uç kapatma `1494dis.stl`de ~15 sn; tırtıklı kenarda birkaç yüz kesişen üçgen kalır. Gerçek kırık taramayla denenmedi.
 - 2026-12-23 (4): ölçüyle ölçekleme (Ölç aracında), yazıcı tablasını gösterme, tablaya bölmede sürüklenebilir kesim yerleri.
 - 2026-12-23 (5): Yumuşat, Keskinleştir, Sadeleştir, Üçgenleri incelt, Yeniden ör, İnce duvar için fırça seçeneği; dil seçimi ve hata metinlerinin İngilizcesi; İngilizce README + `README.tr.md`, ekran görüntüleri. Bilinen sınır: tamamen kopmuş uç (el, parmak) çevreden geri gelmez, simetri ya da çizim gerekir.
+- 2026-12-23 (6): açılış penceresi, amaca göre otomatik yönlendirme, baskı desteği (ağaç/direk/duvar, arayüz katmanı), dişli delik. Bilinen: iç içe gövdeli karışık modelde (`cup.3mf`) destek yer yer modele ~0,5 mm girer, bazı dar yerlere inemez (panelde kırmızı); gerçek baskıyla denenmedi.
+- 2026-12-23 (7): işlem yüzdesi ve bekleme yazısı, büyük modelde donma giderildi (parçalı aktarım, hızlı duruş hesabı), kaba ilk görünüm, Bambu benzeri destek ayarları (ayrı üst/alt arayüz ve boşluk, boya/engelle, ayrı model), orijinale/varsayılana dön, WebView menüsü kapalı.

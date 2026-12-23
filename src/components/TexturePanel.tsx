@@ -412,6 +412,7 @@ export function Texture({ stats, target, busy, run, view, color, setColor, done 
       {error && <span className="text-[12px] text-bad">{error}</span>}
       <Seg
         value={where}
+        def="all"
         options={[
           { v: "all", label: t.texAll },
           { v: "side", label: t.texSide },
@@ -450,6 +451,7 @@ export function Texture({ stats, target, busy, run, view, color, setColor, done 
       )}
       <Seg
         value={s.engrave ? 1 : 0}
+        def={0}
         options={[
           { v: 0, label: t.texRaise },
           { v: 1, label: t.texEngrave },

@@ -12,6 +12,7 @@ mod integration;
 mod layers;
 mod slicers;
 mod step_convert;
+mod update;
 
 use tauri::window::Color;
 use document::{AppState, OpenResult};
@@ -77,12 +78,14 @@ struct LaunchInfo {
     file: Option<String>,
     version: &'static str,
     read_exts: Vec<&'static str>,
+    /// uygulama içinden güncellenebilir mi
+    can_update: bool,
 }
 
 #[tauri::command]
 fn launch_info(state: State<'_, AppState>) -> LaunchInfo {
     crash::log("arayüz yüklendi");
-    LaunchInfo { file: state.launch_file.clone(), version: VERSION, read_exts: mesh_core::io::READ_EXTENSIONS.iter().copied().chain([project::EXT]).collect() }
+    LaunchInfo { file: state.launch_file.clone(), version: VERSION, read_exts: mesh_core::io::READ_EXTENSIONS.iter().copied().chain([project::EXT]).collect(), can_update: update::supported() }
 }
 
 #[tauri::command]
@@ -104,7 +107,26 @@ async fn open_file(state: State<'_, AppState>, path: String) -> Result<OpenResul
 #[tauri::command]
 async fn mesh_buffer(state: State<'_, AppState>) -> Result<Response, String> {
     let st = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || st.mesh_buffer().map(Response::new)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || st.mesh_buffer().map(|b| Response::new(st.send(b)))).await.map_err(|e| e.to_string())?
+}
+
+/// Büyük verinin sıradaki parçası (bkz. `AppState::send`)
+#[tauri::command]
+async fn buffer_piece(state: State<'_, AppState>, id: u32, at: usize) -> Result<Response, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || st.piece(id, at).map(Response::new)).await.map_err(|e| e.to_string())?
+}
+
+/// Büyük dosya okunurken gösterilecek kaba görünüm; küçük dosyada boş
+#[tauri::command]
+async fn quick_look(state: State<'_, AppState>, path: String) -> Result<Response, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let b = AppState::quick_look(&PathBuf::from(path));
+        Response::new(if b.is_empty() { b } else { st.send(b) })
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Eklenecek parçanın önizlemesi: üçgenlerin köşeleri (f32 x, y, z). Yüzeye oturuyorsa yerinde, değilse yerine konmamış
@@ -361,7 +383,7 @@ async fn preview_edit(state: State<'_, AppState>, op: edit::EditOp, target: Opti
 #[tauri::command]
 async fn preview_buffer(state: State<'_, AppState>) -> Result<Response, String> {
     let st = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || st.preview_buffer().map(Response::new)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || st.preview_buffer().map(|b| Response::new(st.send(b)))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -409,6 +431,12 @@ fn cancel_work(state: State<'_, AppState>) {
     state.cancel_jobs();
 }
 
+/// Süren işin ilerlemesi, 0..1 (0: bilinmiyor)
+#[tauri::command]
+fn work_progress(state: State<'_, AppState>) -> f32 {
+    state.progress()
+}
+
 #[tauri::command]
 async fn plan_connectors(
     state: State<'_, AppState>,
@@ -448,6 +476,26 @@ async fn side_faces(state: State<'_, AppState>, dirs: Vec<[f32; 3]>, angle: f32,
 async fn rest_faces(state: State<'_, AppState>, target: Option<usize>) -> Result<Vec<mesh_core::ops::rests::Rest>, String> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || state.rests(target)).await.map_err(|e| e.to_string())?
+}
+
+/// Amaç başına en uygun baskı duruşu ve ölçüleri
+#[tauri::command]
+async fn orient_plan(state: State<'_, AppState>, target: Option<usize>) -> Result<Vec<(mesh_core::ops::orient::Goal, mesh_core::ops::orient::Pose)>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.cancellable(move |s| s.orient_plan(target))).await.map_err(|e| e.to_string())?
+}
+
+/// Destek önizlemesi (ikili, bkz. `Document::support_preview`)
+#[tauri::command]
+async fn support_preview(state: State<'_, AppState>, options: mesh_core::ops::support::Support, target: Option<usize>) -> Result<Response, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.cancellable(move |s| s.support_preview(&options, target)).map(Response::new)).await.map_err(|e| e.to_string())?
+}
+
+/// Destek aracı kapandı: önizleme belleği boşalır
+#[tauri::command]
+fn support_done() {
+    objects::forget_supports();
 }
 
 /// Yüz başına et kalınlığı (f32)
@@ -668,6 +716,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new(launch_file))
         .setup(|app| {
             // pencere, arayüz yüklenene dek beyaz değil temanın renginde durur; hemen gösterilirse ilk kare beyaz çıkar
@@ -684,7 +733,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, quick_look, mesh_buffer, buffer_piece, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, work_progress, find_defects, side_faces, rest_faces, orient_plan, support_preview, support_done, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file, update::update_install])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             #[cfg(windows)]

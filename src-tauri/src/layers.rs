@@ -365,14 +365,18 @@ pub fn push(layers: &mut Vec<Layer>, step: Step, after: &[Object]) {
 pub fn rebuild(base: &[Object], layers: &mut [Layer], from: usize) -> Vec<Object> {
     let start = (0..from.min(layers.len())).rev().find(|&i| layers[i].cache.is_some());
     let mut objs = start.map_or_else(|| base.to_vec(), |i| layers[i].cache.clone().unwrap());
-    for l in &mut layers[start.map_or(0, |i| i + 1)..] {
+    let first = start.map_or(0, |i| i + 1);
+    let steps = layers[first..].iter().filter(|l| l.on).map(|l| l.steps.len()).sum::<usize>().max(1) as f32;
+    let (p, mut done) = (cancel::Meter::new(), 0.0);
+    for l in &mut layers[first..] {
         l.error = None;
         if l.on {
             let mut work = objs.clone();
             let mut changed = false;
             let r = l.steps.iter().try_for_each(|s| {
-                cancel::check();
-                s.run(&mut work).map(|c| changed |= c)
+                let from = done / steps;
+                done += 1.0;
+                p.span(from, done / steps, || s.run(&mut work)).map(|c| changed |= c)
             });
             match r {
                 Ok(()) if changed => objs = work,

@@ -15,6 +15,7 @@ export function Where({ on, set }: { on: boolean; set: (on: boolean) => void }) 
   return (
     <Seg
       value={on ? "brush" : "all"}
+      def="all"
       options={[
         { v: "all", label: t.areaAll },
         { v: "brush", label: t.areaBrush },

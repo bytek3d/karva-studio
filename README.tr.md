@@ -42,7 +42,7 @@ Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve do
 
 ### Önizleme
 - Hazır görünümler (3D, üst, ön, sağ, sol, arka, alt), tıklanıp sürüklenen yön küpü, üçgen ağ görünümü, yumuşak/düz gölgeleme, tabla ve eksenler, ekran görüntüsü.
-- Yeni sürüm denetimi: açılışta GitHub'daki son yayına bakar, varsa durum çubuğunda gösterir (Ayarlar'dan kapatılabilir).
+- Güncelleme: açılışta GitHub'daki son yayına bakar (Ayarlar'dan kapatılabilir). Kurulu uygulama, onaylarsanız yeni sürümü indirir, doğrular ve kurar; taşınabilir exe ve .deb paketi yayın sayfasını açar.
 - Bilgisayar puanı: Ayarlar'da işlemci, bellek ve ekran kartını 10 üzerinden ölçer, hangi büyüklükte ne beklemeniz gerektiğini ve gerekli yazılımları gösterir.
 - Yazıcı tablası: seçtiğiniz yazıcının baskı alanını çizer, sığmayan model kızarır.
 - Katman kaydırıcısı: slicer'daki gibi modeli katman katman gösterir.
@@ -84,7 +84,8 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | Hazır şekil | Kutu, silindir, küre, koni, halka, rampa; tablaya ya da tıklanan yere |
 | Onarım | Otomatik onar (kaynak, bozuk yüz, yön, delik, manifold olmayan kenar), delikleri kapat, yüzleri düzelt, küçük parçaları sil, içini dışına çevir |
 | Yüzey | Yumuşat (Taubin), keskinleştir, sadeleştir (QEM), üçgenleri incelt. Bütün modele ya da yalnız fırçayla gezdiğiniz yere uygulanır |
-| Tablaya yerleştir | Yüzeyden yatır (modelin oturabileceği yüzeyler saydam gösterilir, tıklanan tablaya gelir), otomatik yönlendir, tablaya oturt, tablada ortala |
+| Tablaya yerleştir | Yüzeyden yatır (modelin oturabileceği yüzeyler saydam gösterilir, tıklanan tablaya gelir), amaca göre otomatik yönlendir (en az destek, en sağlam, en düzgün yüzey, en geniş taban, en alçak ya da dengeli), tablaya oturt, tablada ortala |
+| Destek ekle | Ağaç, direk ya da duvar biçiminde baskı desteği, canlı görünür. Yerler otomatik, fırçayla ya da tıklayarak seçilir; aralık, modelle boşluk, uç ve gövde çapı, eşik açısı, ayrı ayrı üst ve alt arayüz katmanları ayarlanır, istenmeyen yerler engellenir. Destek modele bağlı ya da ayrı model olur. Modelle birlikte kaydedilir ve slicer'a gider |
 | Dönüştür | Taşı, döndür (hızlı ±90°), ölçekle (mm/% ve birim dönüştürme: inç, cm, m), aynala |
 | Kes | Eksene dik ya da eğik düzlemle kes. Kesit kapatılır, delikli kesitler de desteklenir. Alt, üst ya da iki parça yan yana tutulabilir. |
 | Bağlantı | Kesilen parçalara pin, ayrı pin, tırnaklı geçme ya da M2–M8 vida yuvası (plastiğe diş, ısıl insert, somun). Yerler otomatik ya da kesite tıklayarak seçilir. |
@@ -104,7 +105,7 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | SVG / çizim | Hazır çizimi ya da kendi SVG'nizi tek parça olarak istediğiniz yere kabartır, oyar ya da ayrı model yapar |
 | Yüzeyden birleştir | İki parçayı tıkladığınız yüzeylerden yanaştırıp tek gövde yapar ya da aralarını doldurur |
 | Gövdeler | Üst üste binen gövdeleri kaynaştır, bir modeli diğerinden çıkar, iki modelin kesişimini al |
-| Mesh | Delik del (yuvarlak, kare, altıgen), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
+| Mesh | Delik del (yuvarlak, kare, altıgen; istenirse M2–M20 vida dişiyle), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
 | Renk | Kenarlarla sınırlı alanı seçip boya (kenar açısı ayarlanır), fırça ile boya (istenirse yalnız tıklanan alanda), parçayı boya, tümünü boya, rengi kaldır (renkler 3MF, PLY, OBJ ve OFF'a yazılır) |
 
 ### Asistan (yapay zekâ)

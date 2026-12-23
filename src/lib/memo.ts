@@ -29,6 +29,8 @@ const TOOLS: Partial<Record<EditOp["op"], string>> = {
   fillColor: "fillColor",
   removeSmallShells: "removeShells",
   texture: "texture",
+  autoOrient: "autoOrient",
+  support: "support",
 };
 export const toolOf = (op: EditOp) => TOOLS[op.op];
 

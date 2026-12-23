@@ -59,6 +59,8 @@ export interface LaunchInfo {
   file: string | null;
   version: string;
   readExts: string[];
+  /** uygulama içinden güncellenebilir mi; değilse yayın sayfası açılır */
+  canUpdate: boolean;
 }
 
 export interface SaveOptions {
@@ -96,6 +98,8 @@ export const setTheme = (light: boolean) => invoke<void>("set_theme", { light })
 export const openLog = () => invoke<void>("open_log");
 export const logUi = (text: string) => invoke<void>("log_ui", { text });
 export const openRelease = (tag: string) => invoke<void>("open_release", { tag });
+/** İndirip kurar; başarılıysa uygulama kapanıp yeni sürümle açılır. `cancelWork` durdurur */
+export const updateInstall = () => invoke<void>("update_install");
 export const openFile = (path: string) => invoke<OpenResult>("open_file", { path });
 export const meshStats = () => invoke<MeshStats>("mesh_stats");
 export const saveFile = (path: string, format: Format, options: SaveOptions) => invoke<string>("save_file", { path, format, options });
@@ -104,12 +108,35 @@ export const closeFile = () => invoke<void>("close_file");
 export const PROJECT_EXT = "3bc";
 export const saveProject = (path: string, ui: unknown) => invoke<string>("save_project", { path, ui });
 
+/** Süren işin ilerlemesi 0..1; 0: bilinmiyor */
+export const workProgress = () => invoke<number>("work_progress");
+
+/** Büyük veri parça parça gelir: tek yanıt aktarım boyunca pencereyi dondururdu. Dönen: veri ve başladığı yer */
+async function gather(head: ArrayBuffer): Promise<[ArrayBuffer, number]> {
+  const [id, size] = new Uint32Array(head, 0, 2);
+  if (!id) return [head, 8];
+  const all = new Uint8Array(size);
+  for (let at = 0; at < size; ) {
+    const part = new Uint8Array(await invoke<ArrayBuffer>("buffer_piece", { id, at }));
+    all.set(part, at);
+    at += part.length;
+  }
+  return [all.buffer, 0];
+}
+
+/** Büyük dosya okunurken gösterilecek kaba görünüm; gerekmiyorsa null */
+export async function quickLook(path: string): Promise<MeshBuffers | null> {
+  const b = await invoke<ArrayBuffer>("quick_look", { path });
+  return b.byteLength ? unpack(...(await gather(b))) : null;
+}
+
 /** `preview`: uygulanmamış işlemin sonucu (bkz. `previewEdit`) */
-export async function meshBuffers(preview = false): Promise<MeshBuffers> {
-  const buf = await invoke<ArrayBuffer>(preview ? "preview_buffer" : "mesh_buffer");
-  const head = new Uint32Array(buf, 0, 4);
+export const meshBuffers = async (preview = false): Promise<MeshBuffers> => unpack(...(await gather(await invoke<ArrayBuffer>(preview ? "preview_buffer" : "mesh_buffer"))));
+
+async function unpack(buf: ArrayBuffer, start: number): Promise<MeshBuffers> {
+  const head = new Uint32Array(buf, start, 4);
   const [nv, nf, hasColor] = [head[0], head[1], head[2]];
-  let off = 16;
+  let off = start + 16;
   const positions = new Float32Array(buf, off, nv * 3);
   off += nv * 12;
   const indices = new Uint32Array(buf, off, nf * 3);
@@ -241,10 +268,75 @@ export interface RepairOptions {
   rimWall?: number;
 }
 
+/** Baskı duruşunun amacı (bkz. mesh-core ops/orient.rs) */
+export type Goal = "balanced" | "base" | "support" | "strength" | "surface" | "height";
+export interface Pose {
+  dir: Vec3;
+  /** mm² */
+  base: number;
+  height: number;
+  support: number;
+  /** 0..1, en iyi duruş 1 */
+  strength: number;
+  rough: number;
+}
+
+export type SupportKind = "tree" | "pillar" | "wall";
+/** Baskı desteği (bkz. mesh-core ops/support.rs) */
+export interface SupportOptions {
+  kind: SupportKind;
+  angle: number;
+  spacing: number;
+  tip: number;
+  width: number;
+  gap: number;
+  /** arayüz çizgilerinin kalınlığı; 0: yok */
+  roof: number;
+  roofGap: number;
+  /** üst arayüzle model arası; null: `gap` */
+  roofDist: number | null;
+  roofGrid: boolean;
+  /** modelin üstüne basan ucun boşluğu; null: `gap` */
+  gapLow: number | null;
+  /** alt arayüz (modelin üstüne basan yerde); 0: yok */
+  floor: number;
+  floorGap: number;
+  /** null: `gapLow` */
+  floorDist: number | null;
+  /** modelin yan yüzlerine uzaklık */
+  side: number;
+  /** dalın dikeyden en çok yatması (derece) */
+  lean: number;
+  /** tabanın gövdeden taşması */
+  foot: number;
+  grid: boolean;
+  critical: boolean;
+  skipBridges: boolean;
+  plateOnly: boolean;
+  auto: boolean;
+  add: Vec3[];
+  skip: Vec3[];
+  paint: Dab[];
+  block: Dab[];
+  /** ayrı modelin adı; null: modele eklenir */
+  separate: string | null;
+}
+/** Fırça izi: merkez ve yarıçap (mm) */
+export type Dab = [number, number, number, number];
+export interface SupportPreview {
+  points: Float32Array;
+  missed: Float32Array;
+  tris: Float32Array;
+  area: number;
+  volume: number;
+}
+
 export type EditOp =
   | { op: "move" | "rotate" | "scale"; x: number; y: number; z: number }
   | { op: "mirror"; axis: number }
-  | { op: "dropToPlate" | "center" | "place" | "autoOrient" | "fixNormals" | "flipAll" | "subdivide" | "clearColor" }
+  | { op: "dropToPlate" | "center" | "place" | "fixNormals" | "flipAll" | "subdivide" | "clearColor" }
+  | { op: "autoOrient"; goal: Goal }
+  | { op: "support"; options: SupportOptions }
   /** `rim`: açık yüzeyin dış kenarı da kapanır */
   | { op: "fillHoles"; rim: boolean; wall?: number }
   | { op: "repair"; options: RepairOptions }
@@ -256,7 +348,7 @@ export type EditOp =
   | { op: "sharpen"; amount: number }
   | { op: "decimate"; ratio: number }
   | { op: "cut"; normal: Vec3; offset: number; keep: "below" | "above" | "both"; connectors?: Connectors }
-  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number }
+  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number; /** dişli delik: `diameter` vidanın ölçüsü */ thread?: { pitch: number; gap: number } }
   | { op: "duplicate"; count: number }
   | { op: "boolean"; kind: "union" | "subtract" | "intersect"; a: number; b: number | null; keep?: boolean }
   | { op: "removeObject" | "splitObject" | "mergeObjects" | "arrange" }
@@ -459,6 +551,14 @@ export interface Rest {
   dir: Vec3;
   point: Vec3;
 }
+export const orientPlan = (target: number | null) => invoke<[Goal, Pose][]>("orient_plan", { target });
+export const supportPreview = async (options: SupportOptions, target: number | null): Promise<SupportPreview> => {
+  const b = await invoke<ArrayBuffer>("support_preview", { options, target });
+  const [n, m] = new Uint32Array(b, 0, 2);
+  const [area, volume] = new Float32Array(b, 8, 2);
+  return { area, volume, points: new Float32Array(b, 16, n * 3), missed: new Float32Array(b, 16 + n * 12, m * 3), tris: new Float32Array(b, 16 + (n + m) * 12) };
+};
+export const supportDone = () => invoke<void>("support_done");
 export const restFaces = (target: number | null) => invoke<Rest[]>("rest_faces", { target });
 /** `dirs` yönlerine bakan yüzler ve köşelerinin alan sınırına uzaklığı (yüz başına 3) */
 export const sideFaces = async (dirs: Vec3[], angle: number, visible: boolean, target: number | null) => {
