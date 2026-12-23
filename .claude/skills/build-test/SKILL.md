@@ -39,3 +39,4 @@ Kurallar:
 5. Güncellemeyi yerelde deneme: `TAURI_CONFIG='{"plugins":{"updater":{"endpoints":["http://127.0.0.1:8899/latest.json"],"dangerousInsecureTransportProtocol":true}}}'` ile derle, exe'nin yanına boş `uninstall.exe` koy, `localStorage` `updateSeen`e yeni etiket yaz. Sahte kurulum programı `npx tauri signer sign -f` ile imzalanır. Bu exe'yi kullanıcıya verme.
 6. macOS yayında yok (2026-12-23): GitHub üç kez Mac makinesi bulamadı. Geri eklemek için `ci.yml` matrisine etiket durumunda `macos-latest` koy.
 7. Kişisel veri (kullanıcı kuralı): göndermeden önce farkı, commit e-postasını ve ekran görüntülerindeki dosya yolunu tara. Yerelde derlenen exe'de kullanıcı klasörü yolu geçer, yayına yalnız CI paketi konur. `git push --tags/--all` kullanma.
+8. Yayın sayısı (kullanıcı kuralı, 2026-12-23): yeni yayın çıkınca CI yalnız güncel ve bir önceki yayını bırakır, eskileri siler; etiketler kalır.
