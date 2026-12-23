@@ -17,6 +17,8 @@ const files = list();
 const platforms = {};
 for (const [os, kind] of Object.entries(KINDS)) {
   const hit = files.filter((f) => kind.test(f));
+  // macOS paketi her yayında çıkmaz
+  if (!hit.length && os.startsWith("darwin")) continue;
   if (hit.length !== 1) throw new Error(`${os}: 1 paket beklendi, ${hit.length} bulundu`);
   platforms[os] = {
     signature: readFileSync(hit[0] + ".sig", "utf8").trim(),

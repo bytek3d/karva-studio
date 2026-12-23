@@ -34,7 +34,7 @@ Installers are on the [Releases](https://github.com/bytek3d/karva-studio/release
 
 **Windows** is the main version.
 
-> **macOS and Linux are experimental.** The packages pass automated tests but have not been tried on real computers yet. The macOS package is for Apple silicon (M1 and later) only and is not signed; on first launch you may have to allow it in System Settings → Privacy & Security. Hover preview is available on Windows only, folder thumbnails on Windows and Linux. If you see a problem, please [report it](https://github.com/bytek3d/karva-studio/issues).
+> **Linux is experimental.** The package passes automated tests but has not been tried on a real computer yet. **There is no macOS package for now**; on a Mac you can [build it from source](#building-from-source). Hover preview is available on Windows only, folder thumbnails on Windows and Linux. If you see a problem, please [report it](https://github.com/bytek3d/karva-studio/issues).
 
 ## Quick start
 

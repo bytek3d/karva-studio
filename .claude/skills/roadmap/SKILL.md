@@ -38,7 +38,7 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 
 ## 3. 4. aşama: otomatik güncelleme
 - Kod hazır (2026-12-23): uygulama yayını izler, indirir, imzasını denetler, kurar (`src-tauri/src/update.rs`, `UpdateDialog.tsx`). Yerel sahte yayınla denendi: indirme, yüzde, durdurma, kaydetme sorusu, bağlantı yok, paket yok, bozuk imza, açık ikinci pencere, kurulum programının başlaması. Paketleme imzayı üretiyor.
-- [ ] İlk yayından önce kullanıcı imza anahtarını GitHub Secrets'a `TAURI_SIGNING_PRIVATE_KEY` adıyla ekler (yoksa CI paketlemede durur).
+- [x] İmza anahtarı GitHub Secrets'ta, CI her itmede uygulamadakiyle eşleştiğini denetler (`scripts/check-key.mjs`).
 - [ ] Depo açılıp ilk yayın çıkınca gerçek yayınla dene: kurulu 0.x → 0.y; macOS ve AppImage hiç denenmedi. 0.2.2 ve öncesi kendini yenileyemez, elle kurulur.
 
 ## 4. macOS Quick Look

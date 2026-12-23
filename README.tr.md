@@ -34,7 +34,7 @@ Kurulum dosyaları [Releases](https://github.com/bytek3d/karva-studio/releases) 
 
 **Windows** ana sürümdür.
 
-> **macOS ve Linux deneme aşamasındadır.** Paketler otomatik testlerden geçer ama gerçek bilgisayarda henüz denenmedi. macOS paketi yalnız Apple işlemcili (M1 ve sonrası) Mac'ler içindir ve imzasızdır; ilk açılışta Sistem Ayarları → Gizlilik ve Güvenlik'ten izin gerekebilir. Fareyle önizleme yalnız Windows'ta, klasörde küçük resim Windows ve Linux'ta vardır. Sorun görürseniz [bildirin](https://github.com/bytek3d/karva-studio/issues).
+> **Linux deneme aşamasındadır.** Paket otomatik testlerden geçer ama gerçek bilgisayarda henüz denenmedi. **macOS paketi şimdilik yok**; Mac'te [kaynaktan derleyebilirsiniz](#derleme-ve-çalıştırma). Fareyle önizleme yalnız Windows'ta, klasörde küçük resim Windows ve Linux'ta vardır. Sorun görürseniz [bildirin](https://github.com/bytek3d/karva-studio/issues).
 
 Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve dosya yöneticisi eklentisi **saf Rust**'tır, C++ kodu yoktur.
 
