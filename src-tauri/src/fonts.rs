@@ -18,9 +18,6 @@ fn folders() -> Vec<PathBuf> {
     if cfg!(windows) {
         out.extend(env("WINDIR").map(|p| p.join("Fonts")));
         out.extend(env("LOCALAPPDATA").map(|p| p.join("Microsoft/Windows/Fonts")));
-    } else if cfg!(target_os = "macos") {
-        out.extend(["/System/Library/Fonts", "/Library/Fonts"].map(PathBuf::from));
-        out.extend(env("HOME").map(|p| p.join("Library/Fonts")));
     } else {
         out.extend(["/usr/share/fonts", "/usr/local/share/fonts"].map(PathBuf::from));
         out.extend(env("HOME").into_iter().flat_map(|p| [p.join(".local/share/fonts"), p.join(".fonts")]));

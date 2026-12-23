@@ -37,6 +37,6 @@ Kurallar:
 3. Uygulama `releases/latest`e bakar: etiket `v1.2.3` biçiminde olmalı; ön sürüm ve taslak görünmez, depo gizliyken 404.
 4. İmza: CI `src-tauri/tauri.release.conf.json` ile paketler, anahtar Secrets `TAURI_SIGNING_PRIVATE_KEY`. Gizli anahtar yapımcıdadır, depoya girmez. `scripts/latest-json.mjs` dosya adlarını düzeltir ve `latest.json`u yazar; paket adı değişirse `KINDS` de değişir.
 5. Güncellemeyi yerelde deneme: `TAURI_CONFIG='{"plugins":{"updater":{"endpoints":["http://127.0.0.1:8899/latest.json"],"dangerousInsecureTransportProtocol":true}}}'` ile derle, exe'nin yanına boş `uninstall.exe` koy, `localStorage` `updateSeen`e yeni etiket yaz. Sahte kurulum programı `npx tauri signer sign -f` ile imzalanır. Bu exe'yi kullanıcıya verme.
-6. macOS CI'da hiç yok, ne test ne paket (kullanıcı kararı, 2026-12-23). Kullanıcı istemeden geri ekleme.
+6. Hedef Windows, Linux deneme amaçlı. macOS desteklenmez, CI'da da yok (kullanıcı kararı, 2026-12-23); geri ekleme.
 7. Kişisel veri (kullanıcı kuralı): göndermeden önce farkı, commit e-postasını ve ekran görüntülerindeki dosya yolunu tara. Yerelde derlenen exe'de kullanıcı klasörü yolu geçer, yayına yalnız CI paketi konur. `git push --tags/--all` kullanma.
 8. Yayın sayısı (kullanıcı kuralı, 2026-12-23): yeni yayın çıkınca CI yalnız güncel ve bir önceki yayını bırakır, eskileri siler; etiketler kalır.

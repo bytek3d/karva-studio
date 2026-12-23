@@ -130,9 +130,6 @@ fn skipped(name: &str, at_root: bool) -> bool {
     if n.starts_with('.') || n.starts_with('$') || ["appdata", "node_modules", "__pycache__", "system volume information", "windowsapps"].contains(&n.as_str()) {
         return true;
     }
-    if cfg!(target_os = "macos") && n == "library" {
-        return true;
-    }
     at_root && cfg!(windows) && ["windows", "windows.old", "program files", "program files (x86)", "programdata", "recovery", "perflogs", "msocache"].contains(&n.as_str())
 }
 
@@ -157,8 +154,7 @@ fn roots() -> Vec<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        let more: &[&str] = if cfg!(target_os = "macos") { &["/Volumes"] } else { &["/media", "/mnt", "/run/media"] };
-        std::env::var_os("HOME").map(PathBuf::from).into_iter().chain(more.iter().map(PathBuf::from)).collect()
+        std::env::var_os("HOME").map(PathBuf::from).into_iter().chain(["/media", "/mnt", "/run/media"].map(PathBuf::from)).collect()
     }
 }
 
@@ -272,7 +268,7 @@ fn walk(roots: Vec<PathBuf>, exclude: &HashSet<String>, old: &HashMap<String, It
                 }
                 continue;
             }
-            // "._ad.stl": macOS'un yan dosyası, model değil
+            // "._ad.stl": Mac'ten kopyalanan klasördeki yan dosya, model değil
             let Some(ext) = name.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).filter(|x| is_model(x) && !name.starts_with("._")) else { continue };
             if let Ok(m) = e.metadata() {
                 list.extend(examine(e.path(), &ext, &m, old));
@@ -785,16 +781,7 @@ fn recycle(path: &str) -> Result<(), String> {
 }
 #[cfg(not(windows))]
 fn recycle(path: &str) -> Result<(), String> {
-    let mut c = if cfg!(target_os = "macos") {
-        let mut c = std::process::Command::new("osascript");
-        c.args(["-e", "on run a", "-e", "tell application \"Finder\" to delete (POSIX file (item 1 of a) as alias)", "-e", "end run"]);
-        c
-    } else {
-        let mut c = std::process::Command::new("gio");
-        c.args(["trash", "--"]);
-        c
-    };
-    let ok = c.arg(path).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    let ok = std::process::Command::new("gio").args(["trash", "--"]).arg(path).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
     if ok { Ok(()) } else { Err("Dosya silinemedi. Başka bir programda açık ya da yazmaya kapalı olabilir.".into()) }
 }
 
@@ -853,11 +840,7 @@ pub fn explore_reveal(path: String) -> Result<(), String> {
         // yolda tırnak olamaz; explorer kendi ayrıştırıcısını kullanır, normal argüman kaçışı bozar
         std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{path}\"")).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg("-R").arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(windows))]
     {
         crate::shell_open(&p.parent().unwrap_or(p).to_string_lossy())
     }

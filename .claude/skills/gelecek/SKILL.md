@@ -15,7 +15,7 @@ Yeni fikir şu soruların çoğuna "evet" demeli:
 2. Slicer bunu yapmıyor ya da kötü mü yapıyor?
 3. Teknik bilgisi olmayan biri tek panelde kullanabilir mi?
 4. Var olan çekirdekle (boolean, onarım, desen, ızgara) yapılabilir mi?
-5. Üç platformda çalışır mı, internet istemeden?
+5. Windows'ta çalışır mı, internet istemeden?
 
 ## Her yeni araçta uyulacaklar (kullanıcının koyduğu kurallar)
 - Modeli değiştiren araç önce **önizler**, sonra Uygula ile işler; katman olur, çift tıklayınca yeniden düzenlenir, geri alınır.
@@ -56,16 +56,16 @@ Yeni fikir şu soruların çoğuna "evet" demeli:
 - **Ölçülü çizim (sketch):** 2B çizip uzatma. CAD'e kayma riski; en çok çizgi, yay, uzatma, çıkarma.
 - **Yapay zekâyla metinden/resimden model:** dış hizmet ister; hangi verinin gittiği açık yazılmalı, kullanıcının kendi hesabı kullanılmalı.
 - **Eklenti düzeni:** işlem tarifi ve asistan işlemleri oturduktan sonra.
-- **macOS Quick Look:** `roadmap` 4.
 
 ### Biçimler
 Öncelik: GLB/glTF (okuma), DXF (2B, uzatarak), LAS/LAZ ve E57 (tarama), STEP okumanın sağlamlaştırılması. Ağı STEP olarak yazma: istenir ama sonuç düzenlenebilir katı olmaz, bunu açıkça söyle.
 
 ### Dağıtım
-Uygulama içinden güncelleme (`roadmap` 3), kod imzalama (Windows uyarısı, macOS engeli; ücretli, kullanıcı karar verir), winget, tanıtım sayfası, kısa videolar, Intel Mac paketi, yeni diller.
+Uygulama içinden güncelleme (`roadmap` 3), kod imzalama (Windows uyarısı; ücretli, kullanıcı karar verir), winget, tanıtım sayfası, kısa videolar, yeni diller.
 
 ## Yapılmayacaklar
 - Dilimleme (G-code üretme): slicer'ın işi.
+- macOS desteği (kullanıcı kararı, 2026-12-23).
 - C++ ya da OpenCASCADE bağlama; AGPL/GPL kod kopyalama (PolyForm Noncommercial ile bağdaşmaz).
 - Hesap açma, zorunlu internet, habersiz veri gönderme.
 - UPX sıkıştırma (virüs uyarısı), tarayıcıyı içine gömme.

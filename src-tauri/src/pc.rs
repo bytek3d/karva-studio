@@ -83,28 +83,6 @@ fn memory() -> Option<(f32, f32)> {
     Some((gb("MemTotal:")?, gb("MemAvailable:").unwrap_or(0.0)))
 }
 
-#[cfg(target_os = "macos")]
-fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let o = std::process::Command::new(cmd).args(args).output().ok()?;
-    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    (o.status.success() && !s.is_empty()).then_some(s)
-}
-
-#[cfg(target_os = "macos")]
-fn cpu() -> Option<String> {
-    run("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"])
-}
-
-#[cfg(target_os = "macos")]
-fn os() -> Option<String> {
-    Some(format!("macOS {}", run("/usr/bin/sw_vers", &["-productVersion"])?))
-}
-
-#[cfg(target_os = "macos")]
-fn memory() -> Option<(f32, f32)> {
-    Some((run("/usr/sbin/sysctl", &["-n", "hw.memsize"])?.parse::<f64>().ok()? as f32 / (1u64 << 30) as f32, 0.0))
-}
-
 #[cfg(test)]
 mod tests {
     #[test]

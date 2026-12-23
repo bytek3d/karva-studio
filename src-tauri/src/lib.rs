@@ -65,8 +65,7 @@ fn shell_open(target: &str) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        let cmd = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-        std::process::Command::new(cmd).arg(target).spawn().map(|_| ()).map_err(|e| e.to_string())
+        std::process::Command::new("xdg-open").arg(target).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
@@ -729,8 +728,6 @@ fn ui_data_base() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
     if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        home().map(|h| h.join("Library/WebKit"))
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".local/share")))
     }
@@ -821,16 +818,6 @@ pub fn run() {
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = &_event {
                 crash::log("kapandı");
-            }
-            // macOS'ta Finder'dan açılan dosya komut satırıyla değil sistem olayıyla gelir
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &_event {
-                use tauri::Emitter;
-                for u in urls {
-                    if let Ok(p) = u.to_file_path() {
-                        let _ = _app.emit("open-file", p.to_string_lossy().to_string());
-                    }
-                }
             }
         });
 }

@@ -1,6 +1,6 @@
 //! Sistemde kurulu dilimleyicileri (slicer) bulur, tercih edileni saklar ve dosyayı onlarla açar.
 //! Windows: STL/3MF "Birlikte aç" işleyicileri + kaldırma kayıtları; varsayılan = .stl'in varsayılan uygulaması.
-//! Linux: .desktop dosyaları; varsayılan = `xdg-mime query default model/stl`. macOS: /Applications.
+//! Linux: .desktop dosyaları; varsayılan = `xdg-mime query default model/stl`.
 
 use serde::Serialize;
 use std::path::Path;
@@ -8,7 +8,7 @@ use std::path::Path;
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Slicer {
-    /// açma bilgisi: Windows'ta exe yolu, Linux'ta .desktop yolu, macOS'ta .app yolu
+    /// açma bilgisi: Windows'ta exe yolu, Linux'ta .desktop yolu
     pub id: String,
     pub name: String,
     /// sistemin varsayılan STL uygulaması
@@ -338,52 +338,7 @@ mod imp {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod imp {
-    use super::{is_slicer, Slicer};
-    use std::path::{Path, PathBuf};
-
-    fn home() -> PathBuf {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
-    }
-
-    pub fn list() -> Vec<Slicer> {
-        let mut v = Vec::new();
-        for d in [PathBuf::from("/Applications"), home().join("Applications")] {
-            let Ok(rd) = std::fs::read_dir(&d) else { continue };
-            for e in rd.flatten() {
-                let p = e.path();
-                let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().to_string()) else { continue };
-                if p.extension().is_some_and(|x| x == "app") && is_slicer(&stem) {
-                    v.push(Slicer { id: p.to_string_lossy().to_string(), name: stem, is_default: false });
-                }
-            }
-        }
-        v
-    }
-
-    fn pref_file() -> PathBuf {
-        home().join("Library/Application Support/Karva Studio/slicer")
-    }
-
-    pub fn pref() -> Option<String> {
-        std::fs::read_to_string(pref_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-    }
-
-    pub fn set_pref(id: &str) -> Result<(), String> {
-        let f = pref_file();
-        if let Some(d) = f.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(f, id).map_err(|e| e.to_string())
-    }
-
-    pub fn open(id: &str, file: &Path) -> Result<(), String> {
-        std::process::Command::new("open").arg("-a").arg(id).arg(file).spawn().map(|_| ()).map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use super::Slicer;
     use std::path::Path;

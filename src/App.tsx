@@ -2,7 +2,6 @@ import { setLocale, fmtNum, fmtInt } from "./lib/format";
 import { PLATE_EVENT, plateOf, savedPlate } from "./components/PlatePanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FolderOpen, Save, Eye, PenTool, Sun, Moon, Info, X, Upload, Languages, Settings, Download, Sparkles, Copy, Compass } from "lucide-react";
@@ -341,13 +340,13 @@ export default function App() {
     },
     [notify, fail, job, t, mayLeave, dropPreview]
   );
-  // bir kez kurulan dinleyiciler (bırakma, open-file, pencere kapatma) güncel durumu görsün
+  // bir kez kurulan dinleyiciler (bırakma, pencere kapatma) güncel durumu görsün
   const loadRef = useRef(load);
   loadRef.current = load;
 
   const dropRef = useRef<(paths: string[]) => void>(() => {});
 
-  // açılış: komut satırından gelen dosya (Gezgin/Finder "Birlikte aç")
+  // açılış: komut satırından gelen dosya (Gezgin "Birlikte aç")
   useEffect(() => {
     api
       .launchInfo()
@@ -359,7 +358,6 @@ export default function App() {
         if (autoCheck()) checkOnStart(info.version).then((r) => r.kind === "new" && setUpdate(r.tag)).catch(() => {});
       })
       .catch(() => {});
-    const un1 = listen<string>("open-file", (e) => loadRef.current(e.payload));
     const un2 = getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
       if (p.type === "enter" || p.type === "over") setDragOver(true);
@@ -373,7 +371,6 @@ export default function App() {
       if (!(await mayLeave())) e.preventDefault();
     });
     return () => {
-      un1.then((f) => f());
       un2.then((f) => f());
       un3.then((f) => f());
     };

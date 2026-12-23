@@ -38,7 +38,7 @@ Kurulum dosyaları [Releases](https://github.com/bytek3d/karva-studio/releases) 
 
 **Windows** ana sürümdür.
 
-> **Linux deneme aşamasındadır.** Paket otomatik testlerden geçer ama gerçek bilgisayarda henüz denenmedi. **macOS paketi şimdilik yok**; Mac'te [kaynaktan derleyebilirsiniz](#derleme-ve-çalıştırma). Fareyle önizleme yalnız Windows'ta, klasörde küçük resim Windows ve Linux'ta vardır. Sorun görürseniz [bildirin](https://github.com/bytek3d/karva-studio/issues).
+> **Linux deneme aşamasındadır.** Paket otomatik testlerden geçer ama gerçek bilgisayarda henüz denenmedi. macOS desteklenmez. Fareyle önizleme yalnız Windows'ta, klasörde küçük resim Windows ve Linux'ta vardır. Sorun görürseniz [bildirin](https://github.com/bytek3d/karva-studio/issues).
 
 Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve dosya yöneticisi eklentisi **saf Rust**'tır, C++ kodu yoktur.
 
@@ -94,7 +94,6 @@ Büyük simge görünümlerinde dosyalar modelin resmiyle, rengi varsa renkli g�
 
 - **Windows:** hem fareyle önizleme paneli hem küçük resimler.
 - **Linux:** freedesktop küçük resim sağlayıcısı (`karva-studio --thumbnail giriş çıkış boyut`).
-- **macOS:** Quick Look eklentisi henüz planlama aşamasında.
 - Hepsi Ayarlar penceresinden açılıp kapatılır, dosya türleri de buradan seçilir.
 
 ### Düzenleme araçları
@@ -179,17 +178,16 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 - [Rust](https://rustup.rs) (stable) ve [Node.js](https://nodejs.org) 20+
 - Tauri 2 sistem bağımlılıkları: <https://v2.tauri.app/start/prerequisites/>
   - **Windows:** Visual Studio Build Tools (C++ masaüstü iş yükü) ve WebView2 (Windows 11'de hazır gelir)
-  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
   - **Linux (Debian/Ubuntu):**
     ```bash
     sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
     ```
 
-### Komutlar (üç platformda aynı)
+### Komutlar (Windows ve Linux'ta aynı)
 ```bash
 npm install                 # arayüz bağımlılıkları
 npm run tauri dev           # geliştirme modunda aç
-npm run tauri build         # paketli sürüm (nsis, dmg/app, deb/AppImage)
+npm run tauri build         # paketli sürüm (nsis, deb/AppImage)
 npm run tauri build -- --no-bundle   # yalnız çalıştırılabilir dosya
 ```
 

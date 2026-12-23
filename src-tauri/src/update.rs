@@ -12,10 +12,6 @@ pub fn supported() -> bool {
     if cfg!(windows) {
         // kurulum programının koyduğu kaldırıcı: yalnız kurulu kopyada vardır
         exe.with_file_name("uninstall.exe").is_file()
-    } else if cfg!(target_os = "macos") {
-        let p = exe.to_string_lossy();
-        // disk görüntüsünden ya da karantina kopyasından çalışırken yerine yazılamaz
-        p.contains(".app/Contents/MacOS/") && !p.starts_with("/Volumes/") && !p.contains("/AppTranslocation/")
     } else {
         std::env::var_os("APPIMAGE").is_some()
     }

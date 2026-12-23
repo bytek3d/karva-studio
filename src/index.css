@@ -21,7 +21,7 @@
   --art-ink: #15171a;
   --art-line: #c3c8cf;
   --art-hole: #1b1d21;
-  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Ubuntu, sans-serif;
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, Ubuntu, sans-serif;
 }
 
 html.light {

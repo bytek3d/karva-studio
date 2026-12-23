@@ -1,6 +1,6 @@
 # Karva Studio
 
-Genel 3B dosya önizleme ve basit düzenleme uygulaması (Tauri 2 + React/Three.js arayüz, saf Rust çekirdek). Windows, macOS, Linux.
+Genel 3B dosya önizleme ve basit düzenleme uygulaması (Tauri 2 + React/Three.js arayüz, saf Rust çekirdek). Hedef Windows; Linux deneme amaçlı. macOS desteklenmez (kullanıcı kararı, 2026-12-23).
 Çekirdek saf Rust kalır, C++ eklenmez.
 
 Ayrıntı için kodu baştan okumak yerine önce ilgili skill'i yükle:
@@ -20,6 +20,6 @@ Kurallar: cevaplar kısa ve Türkçe. Her geliştirmenin ajan komutu ve entegras
 
 ## Aşamalar
 1. İskelet + görüntüleyici + okuma/yazma (bitti, 2026-12-20)
-2. Dosya yöneticisi önizlemesi (Windows ve Linux bitti; macOS Quick Look kaldı)
+2. Dosya yöneticisi önizlemesi (Windows ve Linux, bitti)
 3. Düzenleme araçları (bitti, 2026-12-21)
 4. Paketleme ve CI (ayarlar hazır, denenmedi); uygulama içinden güncelleme yazıldı (GitHub Releases), gerçek yayınla denenmedi

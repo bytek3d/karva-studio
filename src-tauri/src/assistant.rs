@@ -26,7 +26,7 @@ struct Agent {
 
 /// Yalnız kendi penceresiyle çalışan, dışarıdan kullanılamayan uygulamalar: listede nedeniyle görünsün
 const APPS: &[(&str, &str, &[&str])] = &[
-    ("cursor", "Cursor", &["AppData/Local/Programs/cursor", "/Applications/Cursor.app"]),
+    ("cursor", "Cursor", &["AppData/Local/Programs/cursor"]),
     ("copilot", "Copilot", &["C:/Program Files (x86)/Microsoft/Copilot/Application"]),
 ];
 
@@ -84,7 +84,7 @@ const AGENTS: &[Agent] = &[
 /// Kurulum programlarının PATH'e her zaman eklemediği yerler (kullanıcı klasörüne göre)
 const HOME_DIRS: &[&str] = &[".local/bin", "AppData/Roaming/npm", ".npm-global/bin", ".bun/bin", ".volta/bin"];
 #[cfg(not(windows))]
-const SYSTEM_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
+const SYSTEM_DIRS: &[&str] = &["/usr/local/bin"];
 #[cfg(windows)]
 const SYSTEM_DIRS: &[&str] = &[];
 
@@ -136,14 +136,14 @@ fn subdirs(d: &Path) -> Vec<PathBuf> {
 /// Claude masaüstü uygulamasının ve düzenleyici eklentilerinin içindeki Claude Code. Sürümü yoldadır, en yenisi alınır
 fn bundled_claude(home: &Path) -> Option<PathBuf> {
     let exe = if cfg!(windows) { "claude.exe" } else { "claude" };
-    let mut roots: Vec<PathBuf> = ["AppData/Roaming/Claude", "Library/Application Support/Claude"].iter().map(|d| home.join(d)).collect();
+    let mut roots: Vec<PathBuf> = vec![home.join("AppData/Roaming/Claude")];
     // mağaza sürümü
     roots.extend(subdirs(&home.join("AppData/Local/Claude-Data")));
     let mut found: Vec<(Vec<u32>, PathBuf)> = Vec::new();
     let version = |p: &Path| -> Vec<u32> { p.file_name().map(|n| n.to_string_lossy().split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect()).unwrap_or_default() };
     for v in roots.iter().flat_map(|r| subdirs(&r.join("claude-code"))) {
         let deep = subdirs(&v);
-        let at = std::iter::once(&v).chain(&deep).flat_map(|d| [d.join(exe), d.join("Contents/MacOS").join(exe)]).find(|p| p.is_file());
+        let at = std::iter::once(&v).chain(&deep).map(|d| d.join(exe)).find(|p| p.is_file());
         found.extend(at.map(|p| (version(&v), p)));
     }
     for ed in [".vscode", ".cursor", ".antigravity", ".windsurf"] {

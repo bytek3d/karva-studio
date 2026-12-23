@@ -5,7 +5,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 
 # Arayüz
 
-- `src/App.tsx`: durum (mod viewer/editor, dosya, istatistik, tema, dil), üst çubuk, kısayollar (Ctrl+O, Ctrl+S, F, 0-6 bakış, W üçgen ağı, E mod), sürükle-bırak, `open-file` olayı.
+- `src/App.tsx`: durum (mod viewer/editor, dosya, istatistik, tema, dil), üst çubuk, kısayollar (Ctrl+O, Ctrl+S, F, 0-6 bakış, W üçgen ağı, E mod), sürükle-bırak.
 - `src/lib/api.ts`: Tauri komutları. Komut adı/parametre/dönüş değişirse `src-tauri/src/lib.rs` ile birlikte değiştir.
   Komutlar: `launch_info`, `open_file`, `mesh_buffer` (ikili: 16 bayt başlık nv,nf,renk,0 + f32 köşe + u32 yüz + RGBA; renk: 0 yok, 1 köşe başına, 2 yüz başına), `mesh_stats`, `save_file`, `save_png`, `close_file`.
 - `src/lib/scene.ts` `SceneView`: Z yukarı, mm; `setMesh`, `setView`, `setOptions`, `snapshot`. 30° kırışık normal (4M üçgen üstü atlanır).
@@ -13,7 +13,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Tema: `index.css` `@theme` değişkenleri (`bg panel panel2 line fg muted accent accent2 ok warn bad`); açık tema `html.light` altında yalnız değişkenleri değiştirir. Sabit renk sınıfı kullanma.
 - Küçük düğme ikonları `lucide-react`; araç çizimleri `components/ToolArt.tsx` (32×32 SVG, `--art-*` ve `--color-accent` değişkenleri, boyada `--paint`). Düzenleme araçları `lib/tools.ts` `RIBBON`.
 
-- İkon (2026-12-22): keskiyle oyulan küp. Kaynak `assets/icon.svg` (talaşlı, büyük boylar) ve `assets/icon-small.svg` (64 px ve altı); 1024 px PNG'leri tarayıcıyla çizildi. `npx tauri icon assets/icon.png -o <geçici>` çıktısından yalnız `128x128*`, `icon.icns`, `icon.png` alınır; `icon.ico`nun 16–64 boyları, `32x32.png`, `64x64.png` ve `src/assets/logo.png` icon-small'dan üretilir. `assets/icon.webp` eski ikon, kullanılmıyor.
+- İkon (2026-12-22): keskiyle oyulan küp. Kaynak `assets/icon.svg` (talaşlı, büyük boylar) ve `assets/icon-small.svg` (64 px ve altı); 1024 px PNG'leri tarayıcıyla çizildi. `npx tauri icon assets/icon.png -o <geçici>` çıktısından yalnız `128x128*`, `icon.png` alınır; `icon.ico`nun 16–64 boyları, `32x32.png`, `64x64.png` ve `src/assets/logo.png` icon-small'dan üretilir. `assets/icon.webp` eski ikon, kullanılmıyor.
 - Üst çubukta `SlicerButton` (Slicer'a gönder + liste) → `send_to_slicer`. Değişmemiş STL/3MF/OBJ özgün dosyayla, düzenlenmiş (`Document.dirty`) ya da STEP/PLY/OFF geçici `%TEMP%/KarvaStudio/slicer/` altında gider: renksiz tek model `.stl` (Bambu Studio yabancı 3MF'de not gösterir), renkli ya da çok model `.3mf`. Düzenleme araçları değişiklikte `dirty = true` yapmalı.
 
 ## Düzenleme ve tema (2026-12-21)

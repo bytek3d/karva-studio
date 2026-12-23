@@ -12,7 +12,7 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] ByTEK yapımcı yazısı/logosu (2026-12-22) 0.2.2 ile eklendi; kurulum penceresinde ve indirilen exe bilgisinde görülmeli.
 - [ ] **Gezgin küçük resimleri**: Gezgin yeniden başlatılınca küçük resimler Karva Studio DLL'inden ve doğru renklerle gelmeli (eski DLL explorer.exe'de önbellekte kalabilir).
 - [ ] **Slicer'a gönder**: gerçekten bir slicer açılıp dosya yüklenmeli.
-- [ ] **NSIS kurulum/kaldırma**: 0.2.2 paketi kurulup denenmedi; eski "3D Craftora" kurulumunu kaldırıp ayarları taşıdığı da görülmeli. v0.1.x Release'lerini kullanıcı 2026-12-22'de sildi; yerel geçmiş aynı gün tek commit yapıldı (lisans değişti), eskisi yerelde `dist-exe/eski-gecmis.bundle`. Kaldırınca `--uninstall-cleanup` HKCU kayıtlarını silmeli; bu da denenmedi. macOS/Linux paketleri de gerçek makinede açılmadı, paketler imzasız.
+- [ ] **NSIS kurulum/kaldırma**: 0.2.2 paketi kurulup denenmedi; eski "3D Craftora" kurulumunu kaldırıp ayarları taşıdığı da görülmeli. v0.1.x Release'lerini kullanıcı 2026-12-22'de sildi; yerel geçmiş aynı gün tek commit yapıldı (lisans değişti), eskisi yerelde `dist-exe/eski-gecmis.bundle`. Kaldırınca `--uninstall-cleanup` HKCU kayıtlarını silmeli; bu da denenmedi. Linux paketi de gerçek makinede açılmadı, paketler imzasız.
 
 - [ ] **2026-12-22 değişikliklerinden elle denenecekler**: döndürme halkasını sürükleme, fırçayla uzun darbe, gerçek (büyük) modelde desen ve duvar kalınlığı süresi, katmanlarda çoklu model.
 - [ ] Taramadan katı yapay taramalarla denendi; kullanıcının gerçek taramasıyla denenmedi. LAS/LAZ ve E57 okunmaz. Çok ince levhalar ve nokta aralığından küçük ayrıntılar kaybolur; XYZ/PCD için Gezgin önizlemesi yok.
@@ -45,10 +45,7 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 ## 3. 4. aşama: otomatik güncelleme
 - Kod hazır (2026-12-23): uygulama yayını izler, indirir, imzasını denetler, kurar (`src-tauri/src/update.rs`, `UpdateDialog.tsx`). Yerel sahte yayınla denendi: indirme, yüzde, durdurma, kaydetme sorusu, bağlantı yok, paket yok, bozuk imza, açık ikinci pencere, kurulum programının başlaması. Paketleme imzayı üretiyor.
 - [x] İmza anahtarı GitHub Secrets'ta, CI her itmede uygulamadakiyle eşleştiğini denetler (`scripts/check-key.mjs`).
-- [ ] Depo açılıp ilk yayın çıkınca gerçek yayınla dene: kurulu 0.x → 0.y; macOS ve AppImage hiç denenmedi. 0.2.2 ve öncesi kendini yenileyemez, elle kurulur.
-
-## 4. macOS Quick Look
-- [ ] Quick Look önizleme ve küçük resim eklentisi. Apple, app extension'ları (QLPreviewProvider / QLThumbnailProvider) Swift/ObjC kabuğu ile istiyor. "Yalnız Rust" kuralı nedeniyle önce kullanıcıya sor: ince Swift kabuğu + Rust `render.rs`'i çağıran staticlib.
+- [ ] Depo açılıp ilk yayın çıkınca gerçek yayınla dene: kurulu 0.x → 0.y; AppImage hiç denenmedi. 0.2.2 ve öncesi kendini yenileyemez, elle kurulur.
 
 ## 5. İlk herkese açık sürüm öncesi
 - [ ] Sürüm 0.1.0 → 1.0.0 kararı, CHANGELOG.
@@ -97,3 +94,4 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-23 (13): Keşfet'te konumlar yeniden eskiye + oluşturma tarihi, Slicer'da aç, Bilgi penceresi; hareketli Hakkında penceresi, Tekirdağ/Türkiye. Keşfet'ten gerçek slicer açılışı denenmedi. 0.4.0 ile çıktı.
 - 2026-12-23 (14): birden çok yer birlikte: delik del (dişli, doldurmalı dahil), çap değiştirme, yüzey it/çek, delik kapatma, parça/yazı/çizim ekleme; ajan `spots`/`holes`. 0.4.0 ile çıktı.
 - 2026-12-23: 0.4.0 (Windows ve Linux): (8)–(14) arasındaki bütün işler. Uygulama içi güncelleme 0.3.1 → 0.4.0 ile gerçek kurulumda denenebilir.
+- 2026-12-23: macOS desteği kaldırıldı (kod, paket ayarı, CI, belgeler); hedef Windows, Linux deneme amaçlı.

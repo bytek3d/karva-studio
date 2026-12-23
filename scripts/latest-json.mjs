@@ -6,19 +6,17 @@ const [dir, tag] = process.argv.slice(2);
 const version = tag.replace(/^v/, "");
 const list = () => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
 
-// GitHub dosya adındaki boşluğu noktaya çevirir: adres tutsun diye önceden çevrilir. Mac paketinin adında sürüm yoktur
+// GitHub dosya adındaki boşluğu noktaya çevirir: adres tutsun diye önceden çevrilir.
 for (const f of list()) {
-  const name = basename(f).replaceAll(" ", ".").replace(/\.app\.tar\.gz/, `_${version}_aarch64.app.tar.gz`);
+  const name = basename(f).replaceAll(" ", ".");
   renameSync(f, join(dirname(f), name));
 }
 
-const KINDS = { "windows-x86_64": /_x64-setup\.exe$/, "darwin-aarch64": /_aarch64\.app\.tar\.gz$/, "linux-x86_64": /_amd64\.AppImage$/ };
+const KINDS = { "windows-x86_64": /_x64-setup\.exe$/, "linux-x86_64": /_amd64\.AppImage$/ };
 const files = list();
 const platforms = {};
 for (const [os, kind] of Object.entries(KINDS)) {
   const hit = files.filter((f) => kind.test(f));
-  // macOS paketi her yayında çıkmaz
-  if (!hit.length && os.startsWith("darwin")) continue;
   if (hit.length !== 1) throw new Error(`${os}: 1 paket beklendi, ${hit.length} bulundu`);
   platforms[os] = {
     signature: readFileSync(hit[0] + ".sig", "utf8").trim(),

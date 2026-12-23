@@ -1,5 +1,5 @@
 //! Dosya yöneticisi entegrasyonu: küçük resim, "Birlikte aç" kaydı, fareyle önizleme.
-//! Windows: Gezgin (HKCU kaydı, gömülü COM DLL). Linux: freedesktop thumbnailer + .desktop. macOS: henüz yok.
+//! Windows: Gezgin (HKCU kaydı, gömülü COM DLL). Linux: freedesktop thumbnailer + .desktop.
 
 use serde::{Deserialize, Serialize};
 

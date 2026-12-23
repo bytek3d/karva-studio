@@ -38,7 +38,7 @@ Installers are on the [Releases](https://github.com/bytek3d/karva-studio/release
 
 **Windows** is the main version.
 
-> **Linux is experimental.** The package passes automated tests but has not been tried on a real computer yet. **There is no macOS package for now**; on a Mac you can [build it from source](#building-from-source). Hover preview is available on Windows only, folder thumbnails on Windows and Linux. If you see a problem, please [report it](https://github.com/bytek3d/karva-studio/issues).
+> **Linux is experimental.** The package passes automated tests but has not been tried on a real computer yet. macOS is not supported. Hover preview is available on Windows only, folder thumbnails on Windows and Linux. If you see a problem, please [report it](https://github.com/bytek3d/karva-studio/issues).
 
 ## Quick start
 
@@ -100,7 +100,6 @@ Double-clicking opens the full view, with the model details and print check on t
 
 - **Windows:** both the hover panel and the thumbnails.
 - **Linux:** freedesktop thumbnailer (`karva-studio --thumbnail input output size`).
-- **macOS:** a Quick Look extension is planned.
 - Everything can be turned on or off in Settings, including which file types are covered.
 
 ### Editing
@@ -203,17 +202,16 @@ The interface is built with **Tauri 2 + React + Three.js**. The geometry core an
 - [Rust](https://rustup.rs) (stable) and [Node.js](https://nodejs.org) 20+
 - Tauri 2 system dependencies: <https://v2.tauri.app/start/prerequisites/>
   - **Windows:** Visual Studio Build Tools (Desktop development with C++) and WebView2 (included in Windows 11)
-  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
   - **Linux (Debian/Ubuntu):**
     ```bash
     sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
     ```
 
-### Commands (the same on all three platforms)
+### Commands (the same on Windows and Linux)
 ```bash
 npm install                 # interface dependencies
 npm run tauri dev           # run in development mode
-npm run tauri build         # packaged version (nsis, dmg/app, deb/AppImage)
+npm run tauri build         # packaged version (nsis, deb/AppImage)
 npm run tauri build -- --no-bundle   # executable only
 ```
 
