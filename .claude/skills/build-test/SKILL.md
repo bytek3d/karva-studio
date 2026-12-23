@@ -25,18 +25,18 @@ Kurallar:
 - Gerçek uygulamayı betikle deneme: `KARVA_NO_INTEGRATION=1 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 target/fast-release/karva-studio.exe dosya.stl`, sonra DevTools protokolüyle (Node `WebSocket`) fare/klavye ve ekran görüntüsü.
 - Önizleme çizimini PNG'ye dökme: `DUMP_DIR=... DUMP_FILES="a.3mf;b.3mf" cargo test -p mesh-core png_dump -- --ignored`.
 - Sürüm kökteki `Cargo.toml`'da; `package.json` aynı olmalı (`versions_match` testi), `tauri.conf.json`'a sürüm yazılmaz.
-- CI: `.github/workflows/ci.yml` (üç platform test; `v*` etiketi paketleyip Release yayımlar).
+- CI: `.github/workflows/ci.yml` (Windows ve Linux test; `v*` etiketi paketleyip Release yayımlar).
 - Gerçek uygulamayı CDP ile sürerken (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…`) her koşuda ayrı `WEBVIEW2_USER_DATA_FOLDER` ver; zorla kapatılan koşunun klasörü bir süre kilitli kalır (0x800700AA). `KARVA_NO_INTEGRATION=1` Gezgin kaydını atlar.
 
 - Kullanıcıya deneme için `fast-release` exe'si ver (~40 sn); yayın derlemesini (~8 dk) yalnız sürüm çıkarken yap. Yayın derlerken `KarvaStudio.exe` açıksa son adım (yeniden adlandırma) "Erişim engellendi" verir.
 - Yayından önce GitHub'ın gördüğünü dene: commit'i boş bir klasöre `git clone` et, orada CI'ın komutunu koş (`cargo test -p mesh-core -p karva-studio`). 0.2.1 yerelde geçti ama testin istediği `samples/kutu.stl` depoda olmadığı için CI'da düştü. Testin okuduğu örnekler (`kutu.stl`, `torus_renkli.ply`) depodadır, `samples/` içindeki diğerleri gitmez.
 
 ## Yayın (kullanıcı kuralı: GitHub'a yüklerken Release de yayımlanır)
-1. Sürümü `Cargo.toml` (workspace) ve `package.json`'da birlikte artır, commit et, `main`e al; CI üç platformda yeşil olmalı.
+1. Sürümü `Cargo.toml` (workspace) ve `package.json`'da birlikte artır, commit et, `main`e al; CI Windows ve Linux'ta yeşil olmalı.
 2. `git tag v<sürüm> && git push origin v<sürüm>` → `.github/workflows/ci.yml` paketleri derler, Release'i taslaksız yayımlar.
 3. Uygulama `releases/latest`e bakar: etiket `v1.2.3` biçiminde olmalı; ön sürüm ve taslak görünmez, depo gizliyken 404.
 4. İmza: CI `src-tauri/tauri.release.conf.json` ile paketler, anahtar Secrets `TAURI_SIGNING_PRIVATE_KEY`. Gizli anahtar yapımcıdadır, depoya girmez. `scripts/latest-json.mjs` dosya adlarını düzeltir ve `latest.json`u yazar; paket adı değişirse `KINDS` de değişir.
 5. Güncellemeyi yerelde deneme: `TAURI_CONFIG='{"plugins":{"updater":{"endpoints":["http://127.0.0.1:8899/latest.json"],"dangerousInsecureTransportProtocol":true}}}'` ile derle, exe'nin yanına boş `uninstall.exe` koy, `localStorage` `updateSeen`e yeni etiket yaz. Sahte kurulum programı `npx tauri signer sign -f` ile imzalanır. Bu exe'yi kullanıcıya verme.
-6. macOS yayında yok (2026-12-23): GitHub üç kez Mac makinesi bulamadı. Geri eklemek için `ci.yml` matrisine etiket durumunda `macos-latest` koy.
+6. macOS CI'da hiç yok, ne test ne paket (kullanıcı kararı, 2026-12-23). Kullanıcı istemeden geri ekleme.
 7. Kişisel veri (kullanıcı kuralı): göndermeden önce farkı, commit e-postasını ve ekran görüntülerindeki dosya yolunu tara. Yerelde derlenen exe'de kullanıcı klasörü yolu geçer, yayına yalnız CI paketi konur. `git push --tags/--all` kullanma.
 8. Yayın sayısı (kullanıcı kuralı, 2026-12-23): yeni yayın çıkınca CI yalnız güncel ve bir önceki yayını bırakır, eskileri siler; etiketler kalır.

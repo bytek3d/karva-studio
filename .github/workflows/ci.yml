@@ -1,5 +1,5 @@
-# Her itmede üç platformda test; v* etiketinde Windows ve Linux paketlerini derleyip yayımlar (uygulamadaki güncelleme denetimi bu yayına bakar).
-# macOS makinesi GitHub'da saatlerce bulunamayabiliyor: yayını ve ana dalın sonucunu bekletmez.
+# Her itmede Windows ve Linux'ta test; v* etiketinde Windows ve Linux paketlerini derleyip yayımlar (uygulamadaki güncelleme denetimi bu yayına bakar).
+# macOS bilerek yok (kullanıcı kararı).
 name: CI
 
 on:
@@ -16,9 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["windows-latest","ubuntu-22.04"]' || '["windows-latest","macos-latest","ubuntu-22.04"]') }}
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,9 +70,6 @@ jobs:
             target/release/bundle/nsis/*.exe
             target/release/bundle/nsis/*.exe.sig
             target/release/bundle/portable/*.exe
-            target/release/bundle/dmg/*.dmg
-            target/release/bundle/macos/*.app.tar.gz
-            target/release/bundle/macos/*.app.tar.gz.sig
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/appimage/*.AppImage.sig
