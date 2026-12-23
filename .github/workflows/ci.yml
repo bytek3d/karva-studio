@@ -37,6 +37,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - run: npm ci
+      - name: İmza anahtarı doğru mu
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        run: node scripts/check-key.mjs
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - run: npm run build
       - run: cargo test -p mesh-core -p karva-studio
       - name: Etiket sürümle aynı mı
