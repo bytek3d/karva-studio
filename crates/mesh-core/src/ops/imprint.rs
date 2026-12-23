@@ -361,6 +361,10 @@ pub fn drill(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, sides
     }
     let used = if depth < 0.0 { ps.len().min(2) } else { ps.iter().filter(|p| p.z > floor).count() };
     let blind = depth > 0.0;
+    // açık yüzeyde deliğin çıkacağı karşı duvar yok
+    if !blind && used % 2 == 1 {
+        return Err("Model burada kapalı değil. Önce onarın.".into());
+    }
     if blind && (ps[..used].iter().any(|p| p.zmin < floor + 0.02) || ps[used..].iter().any(|p| p.zmax > floor - 0.02)) {
         return Err("Delik tabanı yüzeye değiyor. Derinliği değiştirin.".into());
     }
@@ -435,6 +439,52 @@ mod tests {
         assert!(s.watertight && s.flipped_edges == 0, "{s:?}");
         assert!(((v - s.volume) as f64 - PI * 4.0 * 40.0).abs() < 15.0, "{}", v - s.volume);
         assert_eq!(m.colors.as_ref().unwrap().len(), m.vertices.len());
+    }
+
+    /// Karşı duvarı eksik modelde delik tabanı sonsuza gitmez
+    #[test]
+    fn drill_without_a_far_wall() {
+        let mut m = crate::ops::shapes::make(crate::ops::shapes::Shape::Box, [20.0; 3], 4).unwrap();
+        let keep: Vec<bool> = m.faces.iter().map(|f| f.iter().any(|&v| m.vertices[v as usize][2] > 0.1)).collect();
+        let mut k = keep.iter();
+        m.faces.retain(|_| *k.next().unwrap());
+        for depth in [0.0, -1.0] {
+            for n in [[0.0, 0.0, 1.0], [0.2, 0.1, 1.0]] {
+                assert!(drill(&mut m.clone(), [0.0, 0.0, 20.0], n, 5.0, depth, 0).is_err());
+                let mut w = m.clone();
+                if drill_any(&mut w, [0.0, 0.0, 20.0], n, 5.0, depth, 0).is_ok() {
+                    let b = w.aabb();
+                    assert!((0..3).all(|i| b.min[i] > -10.5 && b.max[i] < 20.5), "{depth} {n:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    /// `DRILL_FILE`: gerçek modelde yüzeyin dört bir yanından delme
+    #[test]
+    #[ignore]
+    fn drill_file() {
+        let m = crate::io::load(std::path::Path::new(&std::env::var("DRILL_FILE").unwrap())).unwrap();
+        let bb = m.aabb();
+        let size = crate::mesh::len(bb.size());
+        let (mut ok, mut no) = (0, 0);
+        for k in 0..40 {
+            let f = m.faces[k * m.faces.len() / 40].map(|v| m.vertices[v as usize]);
+            let p = [0, 1, 2].map(|i| (f[0][i] + f[1][i] + f[2][i]) / 3.0);
+            let n = normalize(crate::mesh::cross(crate::mesh::sub(f[1], f[0]), crate::mesh::sub(f[2], f[0])));
+            for depth in [0.0, -1.0] {
+                let mut w = m.clone();
+                match drill_any(&mut w, p, n, 5.0, depth, 0) {
+                    Ok(_) => {
+                        assert!(w.vertices.iter().flatten().all(|x| x.is_finite()), "{p:?} {n:?} {depth}");
+                        assert!(crate::mesh::len(w.aabb().size()) < size * 1.02, "{p:?} {n:?} {depth}");
+                        ok += 1;
+                    }
+                    Err(_) => no += 1,
+                }
+            }
+        }
+        println!("açıldı {ok}, reddedildi {no}");
     }
 
     #[test]

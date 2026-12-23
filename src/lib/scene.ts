@@ -950,7 +950,8 @@ export class SceneView {
   private frameRelief(m: THREE.Mesh | null) {
     const now = this.model?.geometry.boundingSphere;
     const s = m ? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere) : this.framed ? now : null;
-    if (!s || !now || (m && s.center.distanceTo(now.center) + s.radius < 1.3 * now.radius)) return;
+    // bozuk sonuç kamerayı da bozup görüntüyü siler
+    if (!s || !now || !Number.isFinite(s.radius + s.center.lengthSq()) || (m && s.center.distanceTo(now.center) + s.radius < 1.3 * now.radius)) return;
     this.framed = !!m;
     cancelAnimationFrame(this.turn);
     const fov = (this.camera.fov * Math.PI) / 180;

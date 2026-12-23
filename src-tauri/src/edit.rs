@@ -465,6 +465,10 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
     if m.faces.is_empty() && before > 0 {
         return Err("İşlem sonunda model boş kaldı".into());
     }
+    // sayı olmayan ya da sonsuz köşe görüntüyü ve dosyayı bozar
+    if m.vertices.iter().flatten().any(|x| !x.is_finite()) {
+        return Err("İşlem bu modelde geçersiz bir sonuç verdi, model değişmedi. Önce Otomatik onar'ı deneyin.".into());
+    }
     // fırça büyük üçgenleri böler; her darbede bildirim göstermeye değmez
     if m.faces.len() != before && !matches!(op, EditOp::Paint { .. } | EditOp::Sculpt { .. } | EditOp::Clay(_) | EditOp::Drill { .. } | EditOp::ResizeRound { .. } | EditOp::ScrewThread { .. } | EditOp::SetDistance { .. } | EditOp::PushPull { .. } | EditOp::Region { .. } | EditOp::HealAll { .. } | EditOp::CloseHole { .. }) {
         r.faces = Some((before, m.faces.len()));

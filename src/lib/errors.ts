@@ -130,6 +130,7 @@ const EN: [string, string][] = [
   ["Model bu işlem için çok ince uzun", "The model is too long and thin for this operation"],
   ["Model bu işlem için çok ince uzun; ayrıntıyı büyütün", "The model is too long and thin for this operation; use a larger detail size"],
   ["Model bu tablaya zaten sığıyor", "The model already fits on this plate"],
+  ["İşlem bu modelde geçersiz bir sonuç verdi, model değişmedi. Önce Otomatik onar'ı deneyin.", "This operation gave an invalid result on this model, so nothing was changed. Try Auto repair first."],
   ["Model burada kapalı değil. Önce onarın.", "The model is not closed here. Repair it first."],
   ["Model kapalı değil. Önce Otomatik onar'ı kullanın.", "The model is not closed. Use Auto repair first."],
   ["Model kapalı değil. Önce onarın.", "The model is not closed. Repair it first."],
