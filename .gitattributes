@@ -1,1 +1,3 @@
 samples/* binary
+# Windows CI makinesinde CRLF bash betiğini bozar
+*.sh text eol=lf
