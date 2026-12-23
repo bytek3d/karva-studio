@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Printer, ChevronDown, Check } from "lucide-react";
 import * as api from "../lib/api";
-import { fmt, useT } from "../lib/i18n";
+import { fmt, type T, useT } from "../lib/i18n";
 
-/** "Slicer'a gönder" + kurulu slicer listesi. Kurulu slicer yoksa görünmez. */
-export function SlicerButton({ disabled, before, notify }: { disabled: boolean; before: () => Promise<boolean>; notify: (t: string, bad?: boolean) => void }) {
+type Sent = Awaited<ReturnType<typeof api.sendToSlicer>>;
+export const sentText = (r: Sent, t: T) => `${t.sentToSlicer}: ${r.slicer}${r.exported ? ` (${fmt(t.sentAs, { f: r.path.split(".").pop()!.toUpperCase() })})` : ""}`;
+
+/** "Slicer'a gönder" + kurulu slicer listesi. Kurulu slicer yoksa görünmez. `path`: açık model yerine o dosya, bütün genişlikte */
+export function SlicerButton({ disabled = false, before, path, notify }: { disabled?: boolean; before?: () => Promise<boolean>; path?: string; notify: (t: string, bad?: boolean) => void }) {
   const t = useT();
   const [slicers, setSlicers] = useState<api.Slicer[]>([]);
   const [pref, setPref] = useState<string | null>(null);
@@ -37,12 +40,12 @@ export function SlicerButton({ disabled, before, notify }: { disabled: boolean; 
 
   const send = async (id?: string) => {
     setOpen(false);
-    if (!(await before())) return;
+    if (before && !(await before())) return;
     setBusy(true);
     try {
-      const r = await api.sendToSlicer(id);
+      const r = await api.sendToSlicer(id, path);
       if (id) setPref(id);
-      notify(`${t.sentToSlicer}: ${r.slicer}${r.exported ? ` (${fmt(t.sentAs, { f: r.path.split(".").pop()!.toUpperCase() })})` : ""}`);
+      notify(sentText(r, t));
     } catch (e) {
       notify(String(e), true);
     } finally {
@@ -51,17 +54,18 @@ export function SlicerButton({ disabled, before, notify }: { disabled: boolean; 
   };
 
   const off = disabled || busy;
+  const label = path ? t.openInSlicer : t.sendToSlicer;
   return (
-    <div ref={box} className="relative flex">
+    <div ref={box} className={`relative flex ${path ? "w-full" : ""}`}>
       <button
         type="button"
         disabled={off}
         onClick={() => send()}
-        title={`${t.sendToSlicer}: ${current.name}`}
-        className="flex h-8 items-center gap-1.5 rounded-l-lg border border-line bg-panel2 pl-2.5 pr-2 font-medium transition hover:border-accent/60 hover:text-fg disabled:opacity-40"
+        title={`${label}: ${current.name}`}
+        className={`${path ? "flex-1 justify-center" : ""} flex h-8 items-center gap-1.5 rounded-l-lg border border-line bg-panel2 pl-2.5 pr-2 font-medium transition hover:border-accent/60 hover:text-fg disabled:opacity-40`}
       >
         <Printer size={15} className="text-accent" />
-        <span className="max-w-[150px] truncate">{t.sendToSlicer}</span>
+        <span className="max-w-[150px] truncate">{label}</span>
       </button>
       <button
         type="button"

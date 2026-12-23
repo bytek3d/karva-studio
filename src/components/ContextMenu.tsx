@@ -8,6 +8,8 @@ import { MenuItem, Popover } from "./Toolbox";
 
 export interface ContextTarget {
   hit: Hit | null;
+  /** tıklanan yerdeki deliğin ya da cebin ortası */
+  mouth?: Hit;
   x: number;
   y: number;
 }
@@ -70,7 +72,7 @@ function PartMenu({ icon: Icon, label, x, pick }: { icon: LucideIcon; label: str
 /** Modele sağ tık menüsü: tıklanan yüzeye ve parçaya uygun işlemler; boşlukta genel işlemler */
 export function ContextMenu({ target, models, shells, color, canUndo, canRedo, onClose, run, setTool, cutAt, pullAt, partAt, drillAt, undoRedo, fit }: ContextMenuProps) {
   const t = useT();
-  const { hit, x, y } = target;
+  const { hit, mouth, x, y } = target;
   const act = (f: () => void) => () => {
     onClose();
     f();
@@ -81,13 +83,13 @@ export function ContextMenu({ target, models, shells, color, canUndo, canRedo, o
     <Popover key={`${x},${y}`} x={x} y={y} onClose={onClose} className="min-w-[230px]">
       {hit && (
         <>
-          <PartMenu icon={SquarePlus} label={t.ctxPartAdd} x={x} pick={(k) => act(() => partAt(k, "add", hit))()} />
-          <PartMenu icon={SquareMinus} label={t.ctxPartCut} x={x} pick={(k) => act(() => partAt(k, "cut", hit))()} />
+          <PartMenu icon={SquarePlus} label={t.ctxPartAdd} x={x} pick={(k) => act(() => partAt(k, "add", mouth ?? hit))()} />
+          <PartMenu icon={SquareMinus} label={t.ctxPartCut} x={x} pick={(k) => act(() => partAt(k, "cut", mouth ?? hit))()} />
           {line}
           <MenuItem icon={Layers} label={t.ctxLayFlat} onClick={op({ op: "layFlatFace", face: hit.face })} />
           <MenuItem icon={Scissors} label={t.ctxCut} onClick={act(() => cutAt(hit.point.toArray()))} />
           <MenuItem icon={ArrowUpFromLine} label={t.ctxPushPull} shortcut="p" onClick={act(() => pullAt(hit))} />
-          <MenuItem icon={Drill} label={t.ctxDrill} shortcut="d" onClick={act(() => drillAt(hit))} />
+          <MenuItem icon={Drill} label={t.ctxDrill} shortcut="d" onClick={act(() => drillAt(mouth ?? hit))} />
           <MenuItem icon={Bandage} label={t.toolHeal} shortcut="q" onClick={act(() => setTool("heal"))} />
           <MenuItem icon={Lasso} label={t.toolSelect} shortcut="n" onClick={act(() => setTool("select"))} />
           <MenuItem icon={PaintBucket} label={t.ctxPaintPart} onClick={op({ op: "fillShell", face: hit.face, color: hexToRgba(color) })} />
@@ -121,6 +123,7 @@ export function ContextMenu({ target, models, shells, color, canUndo, canRedo, o
       )}
       {!hit && (
         <>
+          {mouth && <MenuItem icon={Drill} label={t.ctxDrill} shortcut="d" onClick={act(() => drillAt(mouth))} />}
           <MenuItem icon={Shapes} label={t.toolShape} shortcut="j" onClick={act(() => setTool("shape"))} />
           <MenuItem icon={Type} label={t.toolText} shortcut="y" onClick={act(() => setTool("text"))} />
         </>

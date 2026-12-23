@@ -7,7 +7,7 @@ import { autoCheck, checkUpdate, setAutoCheck } from "../lib/update";
 import { SELECT_MAX, SELECT_MIN, selectLimit, setSelectLimit } from "../lib/limits";
 import { Slider } from "./controls";
 import { PcPanel } from "./PcPanel";
-import { Button, MakerLogo, Spinner } from "./ui";
+import { Button, MakerLogo, PLACE, Spinner } from "./ui";
 
 /** Arayüzde STEP tek seçenek; arka uca "step" ve "stp" birlikte gider */
 const TYPES: { label: string; exts: string[] }[] = [
@@ -19,7 +19,7 @@ const TYPES: { label: string; exts: string[] }[] = [
   { label: "STEP", exts: ["step", "stp"] },
 ];
 
-function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <button
       type="button"
@@ -296,7 +296,10 @@ export function SettingsDialog({
           </section>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-3">
-          <MakerLogo />
+          <div className="text-center">
+            <MakerLogo height={24} />
+            <div className="mt-0.5 text-[10.5px] leading-3 text-muted">{PLACE}</div>
+          </div>
           <div className="mr-auto min-w-0 text-[12px] leading-snug text-muted">
             <div>
               <span className="font-semibold text-fg">Karva Studio {version}</span> · {t.madeBy}

@@ -1145,6 +1145,84 @@ mod tests {
         assert!(ok, "dosya açılmadı");
     }
 
+    /// README görüntüsü: açık Gezgin penceresinde bir dosyanın üzerindeki panel. Fare oynatılmaz; imleç yeri dosya adından
+    /// bulunur, gerisi (dosya bulma, çizim, panel) ajanın kendi kodudur. Yalnız dosya listesi alınır: adres çubuğu ve
+    /// gezinti bölmesi kişisel veri gösterir.
+    /// `SHOT_DIR=<klasör> SHOT_FILE=vase.stl SHOT_OUT=<klasör> cargo test … explorer_shot -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn explorer_shot() {
+        let var = |k: &str| std::env::var(k).unwrap();
+        let (dir, name, out) = (PathBuf::from(var("SHOT_DIR")), var("SHOT_FILE"), PathBuf::from(var("SHOT_OUT")));
+        let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+            // klasörü gösteren pencere: başlığı klasörün adıyla başlar
+            let title = dir.file_name().unwrap().to_string_lossy().to_string();
+            let mut root = HWND::default();
+            let mut prev = None;
+            while let Ok(h) = FindWindowExW(None, prev, w!("CabinetWClass"), PCWSTR::null()) {
+                let mut b = [0u16; 260];
+                let n = GetWindowTextW(h, &mut b) as usize;
+                if String::from_utf16_lossy(&b[..n]).starts_with(&title) {
+                    root = h;
+                    break;
+                }
+                prev = Some(h);
+            }
+            assert!(!root.0.is_null(), "Gezgin penceresi açık değil");
+            // öğe adında uzantı görünmeyebilir
+            let find = |n: &str| uia.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(BSTR::from(n))).and_then(|c| uia.ElementFromHandle(root)?.FindFirst(TreeScope_Descendants, &c));
+            let item = find(&name).or_else(|_| find(&stem)).expect("dosya pencerede yok");
+            let r = item.CurrentBoundingRectangle().unwrap();
+            let list = uia.ControlViewWalker().unwrap().GetParentElement(&item).unwrap().CurrentBoundingRectangle().unwrap();
+            // ayrıntı görünümünde satır geniştir: dosya adının üstünde dur
+            let pt = POINT { x: r.left + ((r.right - r.left) / 2).min(60), y: r.top + (r.bottom - r.top) / 2 };
+            let path = file_under_cursor(&uia, pt).unwrap_or_else(|| {
+                let top = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+                panic!("imleç altındaki dosya bulunamadı: nokta {pt:?}, öğe {r:?}, liste {list:?}, üstteki pencere {} (Gezgin {})", class_name(top), top == root)
+            });
+            assert_eq!(path.file_name().unwrap().to_string_lossy(), name);
+
+            let hi = GetModuleHandleW(None).unwrap();
+            let wc = WNDCLASSW { lpfnWndProc: Some(popup_proc), hInstance: hi.into(), lpszClassName: w!("KarvaShot"), ..Default::default() };
+            RegisterClassW(&wc);
+            let popup = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("KarvaShot"), w!(""), WS_POPUP, 0, 0, IMG, IMG, None, None, Some(hi.into()), None).unwrap();
+            let mut st = State::new(popup, popup, None);
+            st.slicers = slicers::list();
+            st.scale = monitor_scale(pt);
+            let isz = (IMG as f32 * st.scale).round() as i32;
+            let mesh = load_mesh(&path, &st.exe).unwrap();
+            let img = render(&mesh, isz as u32, &View::default());
+            for (lang, tr) in [("tr", true), ("en", false)] {
+                st.tr = tr;
+                show_popup(&mut st, &img.rgba, isz, &info_lines(&path, &mesh, tr), &path, pt, false);
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let (w, h) = (list.right - list.left, list.bottom - list.top);
+                let scr = GetDC(None);
+                let mem = CreateCompatibleDC(Some(scr));
+                let mut bi = BITMAPINFO::default();
+                bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+                let mut bits: *mut c_void = std::ptr::null_mut();
+                let hb = CreateDIBSection(Some(scr), &bi, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+                let old = SelectObject(mem, hb.into());
+                BitBlt(mem, 0, 0, w, h, Some(scr), list.left, list.top, SRCCOPY | CAPTUREBLT).unwrap();
+                let _ = DrawIconEx(mem, pt.x - list.left, pt.y - list.top, LoadCursorW(None, IDC_ARROW).unwrap().into(), 0, 0, 0, None, DI_NORMAL | DI_DEFAULTSIZE);
+                let _ = GdiFlush();
+                let bgra = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+                let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+                std::fs::write(out.join(format!("{lang}-explorer.png")), mesh_core::render::encode_png(&mesh_core::render::Image { rgba, width: w as u32, height: h as u32 })).unwrap();
+                SelectObject(mem, old);
+                let _ = DeleteObject(hb.into());
+                let _ = DeleteDC(mem);
+                ReleaseDC(None, scr);
+            }
+            let _ = DestroyWindow(popup);
+        }
+    }
+
     #[test]
     fn numbers() {
         assert_eq!(super::fmt_num(1234567.891, 1, true), "1.234.567,9");

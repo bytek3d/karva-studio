@@ -165,6 +165,8 @@ pub struct OpenResult {
 pub struct PreviewResult {
     pub stats: MeshStats,
     pub report: crate::edit::OpReport,
+    /// modellerin yüz sayıları: gizlenen model önizlemede de gizli kalır
+    pub parts: Vec<usize>,
 }
 
 impl AppState {
@@ -255,12 +257,12 @@ impl AppState {
         }
     }
 
-    /// Dosyadaki modeller (3MF'de tablada birden çok olabilir) ve çevrilemeyen STEP yüzü sayısı
+    /// Dosyadaki modeller (3MF ve STEP'te birden çok olabilir) ve çevrilemeyen STEP yüzü sayısı
     fn read(path: &std::path::Path, format: Format) -> Result<(Vec<Object>, usize), String> {
         let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let (parts, bad) = if format == Format::Step {
-            let (m, bad) = step_convert::load(path)?;
-            (vec![(String::new(), m)], bad)
+            let (list, bad) = step_convert::load(path)?;
+            (list.into_iter().map(|m| (String::new(), m)).collect(), bad)
         } else {
             (io::load_parts(path)?, 0)
         };
@@ -342,9 +344,10 @@ impl AppState {
         let key = preview_key(&work, op, target);
         let (report, selected) = objects::apply(&mut work, op, target)?;
         let stats = objects::total(&work).ok_or("İşlemden sonra model kalmıyor")?;
+        let parts = work.iter().map(|o| o.mesh.faces.len()).collect();
         cancel::commit();
         self.lock().preview = Some(Preview { key, objects: work, report: report.clone(), selected });
-        Ok(PreviewResult { stats, report })
+        Ok(PreviewResult { stats, report, parts })
     }
 
     pub fn preview_buffer(&self) -> Result<Vec<u8>, String> {
@@ -576,6 +579,55 @@ impl AppState {
         Ok(b)
     }
 
+    /// Yüzün (birleşik ağ numarası) bulunduğu yuvarlak yer; `point`: tıklanan nokta
+    pub fn round_at(&self, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::round::Round>, String> {
+        let objs = self.objects()?;
+        let (i, local) = objects::locate(&objs, face)?;
+        Ok(mesh_core::ops::round::find_near(&objs[i].mesh, local, point))
+    }
+
+    /// Tıklanan yer ve karşısındaki yüzeyler (ölçü değiştirme)
+    pub fn dim_at(&self, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::dims::Picked>, String> {
+        let objs = self.objects()?;
+        let (i, local) = objects::locate(&objs, face)?;
+        Ok(mesh_core::ops::dims::pick(&objs[i].mesh, local, point))
+    }
+
+    /// Bütün modellerdeki açıklıkların ve düz yüzlerin merkezleri; yüz numaraları tablanın bütününe göre
+    pub fn centres(&self) -> Result<Vec<(usize, mesh_core::ops::centre::Centre)>, String> {
+        let objs = self.objects()?;
+        let mut out = Vec::new();
+        let mut first = 0;
+        for (i, o) in objs.iter().enumerate() {
+            out.extend(mesh_core::ops::centre::centres(&o.mesh, 3000).into_iter().map(|mut c| {
+                c.face += first;
+                (i, c)
+            }));
+            first += o.mesh.faces.len() as u32;
+        }
+        Ok(out)
+    }
+
+    /// Modellerdeki tam çevreli delik ve miller: (model sırası, yer)
+    pub fn rounds(&self, target: Option<usize>, max: usize) -> Result<Vec<(usize, mesh_core::ops::round::Round)>, String> {
+        let objs = self.objects()?;
+        let mut out = Vec::new();
+        for (i, o) in objs.iter().enumerate().filter(|x| target.is_none_or(|t| t == x.0)) {
+            out.extend(mesh_core::ops::round::all(&o.mesh, max - out.len()).into_iter().map(|r| (i, r)));
+        }
+        Ok(out)
+    }
+
+    /// İki yerin arasındaki ölçü
+    pub fn dim_between(&self, a: mesh_core::ops::dims::Place, b: mesh_core::ops::dims::Place) -> Result<mesh_core::ops::dims::Gap, String> {
+        let objs = self.objects()?;
+        let i = objects::nearest(&objs, a.point);
+        if objects::nearest(&objs, b.point) != i {
+            return Err("İki yer de aynı modelde olmalı".into());
+        }
+        mesh_core::ops::dims::measure(&objs[i].mesh, a, b)
+    }
+
     /// Modellerin tablaya oturabileceği yüzeyler. `target`: yalnız o model
     pub fn rests(&self, target: Option<usize>) -> Result<Vec<mesh_core::ops::rests::Rest>, String> {
         Ok(self.objects()?.iter().enumerate().filter(|(i, o)| target.is_none_or(|t| t == *i) && !o.mesh.is_cloud()).flat_map(|(_, o)| mesh_core::ops::rests::rests(&o.mesh)).collect())
@@ -678,6 +730,23 @@ impl AppState {
     }
 }
 
+/// Açık belgeye dokunmadan bir dosyanın slicer'a gidecek hali: ortak biçimler olduğu gibi, ötekiler çevrilerek
+pub fn slicer_file_of(path: PathBuf) -> Result<(PathBuf, bool), String> {
+    if !path.is_file() {
+        return Err("Dosya bulunamadı".into());
+    }
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if ["stl", "3mf", "obj"].contains(&ext.as_str()) {
+        return Ok((path, false));
+    }
+    let st = AppState::new(None);
+    st.open(path)?;
+    if st.objects()?.iter().any(|o| o.mesh.is_cloud()) {
+        return Err("Nokta bulutu dilimleyiciye gönderilemez, önce katıya çevirin".into());
+    }
+    st.slicer_file()
+}
+
 /// Görüntüleyicinin ikili ağ biçimi: başlık (köşe, yüz, renk türü, 0) + diziler
 fn pack(objs: &[Object]) -> Vec<u8> {
     let m = objects::merged(objs);
@@ -740,7 +809,11 @@ mod tests {
         }
         let st = AppState::new(None);
         st.open(stl.clone()).unwrap();
-        assert_eq!(st.slicer_file().unwrap(), (stl, false));
+        assert_eq!(st.slicer_file().unwrap(), (stl.clone(), false));
+        // Keşfet: açık belge olmadan dosyadan
+        assert_eq!(slicer_file_of(stl.clone()).unwrap(), (stl.clone(), false));
+        assert_eq!(slicer_file_of(ply.clone()).unwrap().0.extension().unwrap(), "3mf");
+        assert!(slicer_file_of(stl.with_file_name("yok.stl")).is_err());
         // düzenlenmiş renksiz tek model geçici STL, birden çok model 3MF olarak gider
         st.lock().dirty = true;
         let (p, exp) = st.slicer_file().unwrap();

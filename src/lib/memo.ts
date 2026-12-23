@@ -21,6 +21,8 @@ const TOOLS: Partial<Record<EditOp["op"], string>> = {
   scale: "scale",
   mirror: "mirror",
   drill: "drill",
+  resizeRound: "resizeRound",
+  setDistance: "resizeRound",
   pushPull: "pushPull",
   duplicate: "duplicate",
   repair: "repair",

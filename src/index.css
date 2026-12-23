@@ -173,3 +173,182 @@ html.light .viewport-bg {
     clip-path: inset(0);
   }
 }
+
+/* yön küpü: yüzün koyuluğu (--shade) kameraya göre ViewCube.tsx'te hesaplanır */
+.cube-tile {
+  --tile: color-mix(in srgb, var(--art-1), var(--art-ink) var(--shade, 0%));
+  background: var(--tile);
+  color: var(--art-ink);
+  transition: background-color 0.12s;
+}
+.cube-tile[data-on="true"] {
+  background: color-mix(in srgb, var(--color-accent) 45%, var(--tile));
+}
+.cube-tile:hover,
+.cube-tile:focus-visible {
+  background: var(--color-accent);
+  color: #fff;
+  outline: none;
+}
+
+/* Hakkında penceresi. Windows'un canlandırma ayarına bakmaz (açılış penceresi gibi) */
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.about {
+  animation: about-fade 0.2s ease-out both;
+  perspective: 1100px;
+}
+.about-card {
+  position: relative;
+  width: 440px;
+  max-height: calc(100vh - 24px);
+  padding: 2px;
+  border-radius: 18px;
+  /* kenarda dönen ışık */
+  background: conic-gradient(from var(--turn), var(--color-line) 0 35%, var(--color-accent) 48%, #2f7bff 60%, var(--color-line) 75%);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 0.55), 0 0 60px color-mix(in srgb, var(--color-accent) 25%, transparent);
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.18s ease-out;
+  animation: about-turn 5s linear infinite, about-pop 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) backwards;
+}
+.about-in {
+  position: relative;
+  max-height: calc(100vh - 28px);
+  overflow: hidden auto;
+  border-radius: 16px;
+  background: var(--color-panel);
+}
+.about-glow {
+  position: absolute;
+  inset: -40% -30% auto;
+  height: 420px;
+  background: radial-gradient(circle at 35% 50%, color-mix(in srgb, var(--color-accent) 42%, transparent), transparent 55%), radial-gradient(circle at 68% 45%, rgb(47 123 255 / 0.38), transparent 52%);
+  filter: blur(18px);
+  animation: about-drift 7s ease-in-out infinite alternate;
+}
+.about-chip {
+  position: absolute;
+  bottom: 4px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: about-chip 8s linear infinite;
+}
+.about-logo {
+  animation: about-spin-in 0.9s cubic-bezier(0.2, 1.2, 0.4, 1) backwards;
+}
+.about-logo img {
+  filter: drop-shadow(0 14px 22px rgb(0 0 0 / 0.45));
+  animation: about-float 3.6s ease-in-out infinite;
+}
+.about-name {
+  color: transparent;
+  background: linear-gradient(100deg, var(--color-fg) 35%, var(--color-accent) 46%, #4c93ff 54%, var(--color-fg) 65%) 0 0 / 280% 100%;
+  background-clip: text;
+}
+.about-name.about-rise {
+  animation: about-rise 0.5s calc(0.15s + var(--i) * 0.07s) ease-out backwards, about-shine 4.5s 0.6s ease-in-out infinite;
+}
+.about-rise {
+  animation: about-rise 0.5s calc(0.15s + var(--i) * 0.07s) ease-out backwards;
+}
+.about-maker {
+  position: relative;
+  overflow: hidden;
+  padding: 4px 10px;
+  border-radius: 8px;
+  transition: scale 0.2s;
+}
+.about-maker:hover {
+  scale: 1.06;
+}
+.about-maker::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgb(255 255 255 / 0.55) 50%, transparent 60%);
+  transform: translateX(-110%);
+  animation: about-sweep 3.8s 1s ease-in-out infinite;
+}
+.about-pin {
+  animation: about-hop 1.9s ease-in-out infinite;
+}
+@keyframes about-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes about-turn {
+  to {
+    --turn: 360deg;
+  }
+}
+@keyframes about-pop {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+@keyframes about-drift {
+  from {
+    transform: translate(-6%, -3%) scale(1);
+  }
+  to {
+    transform: translate(7%, 5%) scale(1.18);
+  }
+}
+@keyframes about-chip {
+  0% {
+    opacity: 0;
+    transform: translateY(0) rotate(0);
+  }
+  12% {
+    opacity: 0.75;
+  }
+  75% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-600px) translateX(30px) rotate(540deg);
+  }
+}
+@keyframes about-spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-140deg) scale(0.2);
+  }
+}
+@keyframes about-float {
+  50% {
+    transform: translateY(-9px) rotate(3deg);
+  }
+}
+@keyframes about-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes about-shine {
+  from {
+    background-position: 100% 0;
+  }
+  60%,
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes about-sweep {
+  45%,
+  to {
+    transform: translateX(110%);
+  }
+}
+@keyframes about-hop {
+  50% {
+    transform: translateY(-3px);
+  }
+}

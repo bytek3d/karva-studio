@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import * as THREE from "three";
 import { dictionaries, fmt, useT, type T } from "../lib/i18n";
+import { useCentre } from "../lib/centre";
 import { fontList, partMesh, type EditOp, type GlyphLines, type Part, type PartMode, type PartPlace, type ShapeKind, type Vec3 } from "../lib/api";
 import { layout, loadFont } from "../lib/text";
 import { MOTIFS } from "../lib/motifs";
@@ -9,7 +10,7 @@ import { drawSvg, MAX_SVG, savedSvgs, saveSvgs, type UserSvg } from "../lib/patt
 import { trace } from "../lib/trace";
 import type { Hit } from "../lib/scene";
 import { hexToRgba } from "../lib/tools";
-import { Apply, Check, Field, Hint, Num, Seg, SELECT, SmallBtn, SvgThumb, useLatest } from "./controls";
+import { Apply, Check, Field, Hint, Num, Picks, Seg, SELECT, SmallBtn, SvgThumb, useLatest } from "./controls";
 import type { ToolProps } from "./OptionsPanel";
 import { Swatches } from "./Toolbox";
 
@@ -50,6 +51,14 @@ export function choosePart(kind: ShapeKind | "text" | "svg", mode: PartMode) {
 }
 export const partKey = () => opened;
 
+/** Parçanın bir yeri */
+interface Pin {
+  at: Hit;
+  sink: number | null;
+  turn: Vec3;
+  move: [number, number];
+}
+
 /** Parçanın yüzeydeki durumu */
 interface Spot {
   at: Hit | null;
@@ -59,6 +68,8 @@ interface Spot {
   turn: Vec3;
   move: [number, number];
   paint: string | null;
+  /** aynı parçanın öteki yerleri */
+  pins?: Pin[];
 }
 
 /** Eklenmiş parçaların ayarları (katman numarasıyla): yeniden açılıp değiştirilebilsin */
@@ -81,13 +92,14 @@ export function rememberPart(layer: number) {
 export const forgetPart = (layer: number) => saved.delete(layer);
 
 /** Proje dosyası için: noktalar düz diziye çevrilir */
-export const dumpParts = () => Object.fromEntries([...saved].map(([id, s]) => [id, { ...s, spot: { ...s.spot, at: s.spot.at && { face: s.spot.at.face, point: s.spot.at.point.toArray(), normal: s.spot.at.normal.toArray() } } }]));
+const flatHit = (h: Hit) => ({ face: h.face, point: h.point.toArray(), normal: h.normal.toArray() });
+const fullHit = (h: ReturnType<typeof flatHit>): Hit => ({ face: h.face, point: new THREE.Vector3(...h.point), normal: new THREE.Vector3(...h.normal) });
+export const dumpParts = () => Object.fromEntries([...saved].map(([id, s]) => [id, { ...s, spot: { ...s.spot, at: s.spot.at && flatHit(s.spot.at), pins: s.spot.pins?.map((p) => ({ ...p, at: flatHit(p.at) })) } }]));
 export function loadParts(x: unknown) {
   saved.clear();
   resumed = pending = null;
   for (const [id, s] of Object.entries((x ?? {}) as ReturnType<typeof dumpParts>)) {
-    const at = s.spot.at;
-    saved.set(+id, { ...s, spot: { ...s.spot, at: at && { face: at.face, point: new THREE.Vector3(...at.point), normal: new THREE.Vector3(...at.normal) } } });
+    saved.set(+id, { ...s, spot: { ...s.spot, at: s.spot.at && fullHit(s.spot.at), pins: s.spot.pins?.map((p) => ({ ...p, at: fullHit(p.at) })) } });
   }
 }
 export const canEditPart = (layer: number) => saved.has(layer);
@@ -119,7 +131,8 @@ const fontFrom = (list: string[], f: string) => (list.includes(f) ? f : ["Arial 
 
 /** Asistanın eklediği parça */
 export interface PartSpec {
-  kind: ShapeKind | "text";
+  kind: ShapeKind | "text" | "drawing";
+  /** yazı ya da çizimin adı (hazır çizim kimliği, `svg:<ad>`) */
   value: string;
   font: string | null;
   /** yazıda: harf boyu, harf arası, kalınlık */
@@ -131,6 +144,8 @@ export interface PartSpec {
   turn: Vec3;
   wrap: boolean;
   color: string | null;
+  /** aynı parçanın öteki yerleri */
+  more?: { at: Hit; sink: number | null; wrap: boolean }[];
 }
 
 /** Panel kullanılmadan aynı işlemi kurar; katmanı sonradan panelde açılabilsin diye ayarları da bırakır */
@@ -150,6 +165,19 @@ export async function partPlan(p: PartSpec, t: T): Promise<EditOp> {
     if (!r.glyphs.length || r.missing) throw new Error(fmt(t.textMissing, { c: r.missing || p.value }));
     part = { shape: null, glyphs: r.glyphs, size: [0, 0, thick], sides: 0, name: p.value.trim().split("\n")[0].slice(0, 24) };
     wide = 2 * Math.max(...r.glyphs.flat(2).map(([x, y]) => Math.hypot(x, y)));
+  } else if (p.kind === "drawing") {
+    const [size, , thick] = p.size;
+    const own = p.value.startsWith("svg:") ? savedSvgs().find((x) => `svg:${x.name}` === p.value) : undefined;
+    const motif = MOTIFS.find((x) => x.id === p.value);
+    const art = own ?? (motif && { name: motif.name[t === dictionaries.en ? 1 : 0], svg: motif.svg });
+    if (!art) throw new Error(`drawing: "${p.value}" adında çizim yok`);
+    const lines = trace(await drawSvg(art.svg, { px: 900, flat: true }), size, false);
+    if (!lines.length) throw new Error(t.texBadSvg);
+    keep.art = { ...keep.art, name: art.name, svg: art.svg, size, thick, solid: false };
+    keep.textMode = p.mode;
+    keep.wrapText = p.wrap;
+    part = { shape: null, drawing: true, glyphs: [lines], size: [0, 0, thick], sides: 0, name: art.name.slice(0, 24) };
+    wide = size * 1.5;
   } else {
     const cur = SHAPES.find((k) => k.v === p.kind)!;
     if (cur.dims.some(([, i]) => !(p.size[i] > 0) && !(p.kind === "cone" && i === 1))) throw new Error("size: ölçüler sıfırdan büyük olmalı");
@@ -161,16 +189,18 @@ export async function partPlan(p: PartSpec, t: T): Promise<EditOp> {
     wide = Math.max(...p.size);
   }
   const depth = p.sink ?? (p.mode === "new" ? 0 : +(heightOf(part) / 2).toFixed(2));
-  const place = p.at ? placeOn(p.at.point, p.mode === "new" && !p.wrap ? Z : p.at.normal, p.turn, [0, 0], depth, p.wrap) : undefined;
+  const put = (h: Hit, wrap: boolean, sink: number) => placeOn(h.point, p.mode === "new" && !wrap ? Z : h.normal, p.turn, [0, 0], sink, wrap);
+  const place = p.at ? put(p.at, p.wrap, depth) : undefined;
+  const more = p.more?.map((s) => ({ place: put(s.at, s.wrap, s.sink ?? depth), wrap: s.wrap }));
   const paint = p.mode === "cut" ? null : p.color;
   pending = {
-    tool: p.kind === "text" ? "text" : p.mode === "new" ? "shape" : p.mode === "add" ? "partAdd" : "partCut",
+    tool: p.kind === "text" ? "text" : p.kind === "drawing" ? "svgPart" : p.mode === "new" ? "shape" : p.mode === "add" ? "partAdd" : "partCut",
     mode: p.mode,
     last: keep,
-    spot: { at: p.at, sink: p.sink, turn: p.turn, move: [0, 0], paint },
+    spot: { at: p.at, sink: p.sink, turn: p.turn, move: [0, 0], paint, pins: p.more?.map((s) => ({ at: s.at, sink: s.sink, turn: p.turn, move: [0, 0] })) },
     sphere: place ? { center: place.base, radius: Math.max(wide / 2, heightOf(part)) } : null,
   };
-  return { op: "addShape", ...part, mode: p.mode, wrap: p.wrap, color: paint ? hexToRgba(paint) : undefined, place };
+  return { op: "addShape", ...part, mode: p.mode, wrap: p.wrap, color: paint ? hexToRgba(paint) : undefined, place, ...(more?.length && { more }) };
 }
 
 const Z = new THREE.Vector3(0, 0, 1);
@@ -208,6 +238,9 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
   const t = useT();
   const [from] = useState(resumed);
   const [at, setAt] = useState<Hit | null>(from ? from.spot.at : toolHit);
+  /** seçilmiş öteki yerler; `many` açıkken yeni tıklama öncekini buraya bırakır */
+  const [pins, setPins] = useState<Pin[]>(from?.spot.pins ?? []);
+  const [many, setMany] = useState(pins.length > 0);
   const [sink, setSink] = useState(from?.spot.sink ?? null);
   const [turn, setTurn] = useState<Vec3>(from?.spot.turn ?? [0, 0, 0]);
   const [move, setMove] = useState<[number, number]>(from?.spot.move ?? [0, 0]);
@@ -216,6 +249,9 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
   const key = flat ? "wrapText" : "wrapShape";
   const [wrap, setWrap] = useState(last[key]);
   last[key] = wrap;
+  const [centre, setCentre] = useCentre();
+  /** deliğin ağzında yüzey yoktur: parça orada düz durur */
+  const onto = (h: Hit) => wrap && !h.centre?.open;
   const [handle, setHandle] = useState<"move" | "rotate">("move");
   /** sürükleme bitti: tutamaç yeni yerine konur */
   const [settle, setSettle] = useState(0);
@@ -224,16 +260,22 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
   useEffect(() => {
     if (from?.spot.paint) setColor(from.spot.paint);
   }, []);
-  const depth = sink ?? (mode === "new" || !part ? 0 : +(heightOf(part) / 2).toFixed(2));
+  const half = mode === "new" || !part ? 0 : +(heightOf(part) / 2).toFixed(2);
+  const depth = sink ?? half;
   // ayrı model yüzeye oturmuyorsa dik durur
-  const up = (h: Hit) => (mode === "new" && !wrap ? Z : h.normal);
-  const placeAt = (h: Hit) => placeOn(h.point, up(h), turn, move, depth, wrap);
+  const up = (h: Hit) => (mode === "new" && !wrap && !h.centre?.open ? Z : h.normal);
+  const placeAt = (h: Hit) => placeOn(h.point, up(h), turn, move, depth, onto(h));
+  const placePin = (p: Pin) => placeOn(p.at.point, up(p.at), p.turn, p.move, p.sink ?? half, onto(p.at));
+  const pin = (h: Hit): Pin => ({ at: h, sink, turn, move });
   const tint = paint && mode !== "cut" ? color : mode === "cut" ? "#e5534b" : "#1fa463";
 
   // model değişti: tıklanan yer artık geçerli olmayabilir
   const seen = useRef(stats);
   useEffect(() => {
-    if (seen.current !== stats) setAt(null);
+    if (seen.current !== stats) {
+      setAt(null);
+      setPins([]);
+    }
     seen.current = stats;
   }, [stats]);
 
@@ -252,7 +294,7 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
         const tris = await partMesh(now);
         if (seq !== q.seq) continue;
         view()?.setGhost(tris);
-        view()?.placeGhost(HERE, color);
+        view()?.placeGhost(now.wrap ? HERE : (now.place ?? HERE), color);
         setError("");
       } catch (e) {
         if (seq === q.seq && !q.next) {
@@ -268,7 +310,7 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
       queue.current.seq++;
       queue.current.next = null;
       view()?.placeGhost(null, tint);
-    } else if (wrap) ask.current({ ...part, wrap: true, place: placeAt(h) }, tint);
+    } else if (wrap) ask.current({ ...part, wrap: onto(h), place: placeAt(h) }, tint);
     else view()?.placeGhost(placeAt(h), tint);
   };
   const latest = useLatest({ show, at, move, depth, turn, up, wrap });
@@ -310,18 +352,62 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
     [view]
   );
   useEffect(() => show(at), [at, part, wrap, mode, turn, move, depth, tint, view]);
+  const made = useRef(new Map<Pin, { key: unknown[]; tris: Float32Array; place: PartPlace }>());
+  const pickRef = useLatest((h: Hit) => {
+    setMove([0, 0]);
+    if (!many) return setAt(h);
+    // seçilmiş yere yeniden tıklamak onu kaldırır
+    const r = part ? Math.max(1, Math.min(...(part.shape ? part.size.filter((x) => x > 0) : [part.size[2] * 2])) / 2) : 1;
+    const near = (x: Hit) => x.point.distanceTo(h.point) < r;
+    if (at && near(at)) return setAt(null);
+    if (pins.some((p) => near(p.at))) return setPins(pins.filter((p) => !near(p.at)));
+    if (at) {
+      const p = pin(at);
+      // fareyle gelen kopya hazır: yeniden hesaplanana kadar boşluk olmasın
+      const tris = !queue.current.busy && view()?.ghostTris();
+      if (tris) made.current.set(p, { key: [part, wrap, mode], tris, place: onto(at) ? HERE : placePin(p) });
+      setPins([...pins, p]);
+    }
+    setAt(h);
+  });
   useEffect(() => {
     // yer seçilene kadar parça fareyi izler; sonra tıklanan yere taşınır
     view()?.setInteraction({
       kind: "pick",
+      centre: centre ? "in" : undefined,
       onHover: at ? undefined : (h) => latest.current.show(h),
-      onPick: (h) => {
-        setAt(h);
-        setMove([0, 0]);
-      },
+      onPick: (h) => pickRef.current(h),
     });
     return () => view()?.setInteraction(null);
-  }, [!at, view, latest]);
+  }, [!at, centre, view, latest, pickRef]);
+
+  // öteki yerlerdeki kopyalar; yüzeye oturan parça her yerde ayrı hesaplanır
+  useEffect(() => {
+    if (!part || !pins.length) return view()?.setPins([]);
+    let live = true;
+    const id = window.setTimeout(async () => {
+      const key = [part, wrap, mode];
+      let shared: Float32Array | undefined;
+      try {
+        for (const p of pins) {
+          if (made.current.get(p)?.key.every((x, i) => x === key[i])) continue;
+          const place = placePin(p);
+          const bent = onto(p.at);
+          const tris = bent ? await partMesh({ ...part, wrap: true, place }) : (shared ??= await partMesh(part));
+          if (!live) return;
+          made.current.set(p, { key, tris, place: bent ? HERE : place });
+        }
+        view()?.setPins(pins.map((p) => made.current.get(p)!), tint);
+      } catch (e) {
+        if (live) setError(String(e));
+      }
+    }, 60);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+  }, [pins, part, wrap, mode, tint, view]);
+  useEffect(() => () => view()?.setPins([]), [view]);
 
   // parçanın kendi okları: x ve y yüzey boyunca, z içeri dışarı
   const drag = useRef<{ at: Hit; move: [number, number]; sink: number; turn: Vec3; base: THREE.Vector3; frame: THREE.Matrix4 } | null>(null);
@@ -347,7 +433,7 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
       onMove: ([x, y, z], done) => {
         const d = begin();
         if (Math.abs(x) + Math.abs(y) > 1e-4) {
-          if (latest.current.wrap) {
+          if (latest.current.wrap && !d.at.centre?.open) {
             // yüzey boyunca kayar: eğri yüzeyde parça ve eksenleri yüzeyle döner
             const h = v.surfaceNear(d.base.clone().add(new THREE.Vector3(x, y, 0).applyMatrix4(d.frame)), new THREE.Vector3(0, 0, 1).applyMatrix4(d.frame));
             if (h) {
@@ -372,12 +458,17 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
     });
   }, [at, !!part, busy, mode, wrap, handle, move, depth, settle, view, latest]);
 
-  const blocked = busy || !ready || !part || (mode !== "new" && !at);
+  const spots = at ? [...pins, pin(at)] : pins;
+  const blocked = busy || !ready || !part || (mode !== "new" && !spots.length);
   const go = async () => {
     if (blocked) return;
     const sphere = view()?.ghostSphere() ?? null;
-    pending = { tool, mode, last: structuredClone(last), spot: { at, sink, turn, move, paint: paint && mode !== "cut" ? color : null }, sphere };
-    if (await run({ op: "addShape", ...part, mode, wrap: wrap && !!at, color: paint && mode !== "cut" ? hexToRgba(color) : undefined, place: at ? placeAt(at) : undefined })) setAt(null);
+    pending = { tool, mode, last: structuredClone(last), spot: { at, sink, turn, move, paint: paint && mode !== "cut" ? color : null, pins }, sphere };
+    const [first, ...more] = spots.map((p) => ({ place: placePin(p), wrap: onto(p.at) }));
+    if (await run({ op: "addShape", ...part, mode, color: paint && mode !== "cut" ? hexToRgba(color) : undefined, ...(spots.length ? first : { wrap: false }), ...(more.length && { more }) })) {
+      setAt(null);
+      setPins([]);
+    }
   };
   const goRef = useLatest(go);
   useEffect(() => {
@@ -392,15 +483,39 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
   return (
     <>
       <Check label={t.partWrap} value={wrap} onChange={setWrap} def={flat} />
-      {at && (
-        <Seg
-          value={handle}
-          options={[
-            { v: "move", label: t.toolMove },
-            { v: "rotate", label: t.toolRotate },
-          ]}
-          onChange={setHandle}
+      <Check label={t.centreOn} value={centre} onChange={setCentre} def={true} />
+      <div className="flex w-full items-center gap-2">
+        <Check
+          label={t.partMany}
+          value={many}
+          def={false}
+          onChange={(v) => {
+            setMany(v);
+            if (!v) setPins([]);
+          }}
         />
+        <Picks
+          short
+          n={spots.length}
+          last={() => (at ? setAt(null) : setPins(pins.slice(0, -1)))}
+          none={() => {
+            setAt(null);
+            setPins([]);
+          }}
+        />
+      </div>
+      {at && (
+        <div className="flex w-full items-center justify-between gap-2">
+          <Seg
+            value={handle}
+            options={[
+              { v: "move", label: t.toolMove },
+              { v: "rotate", label: t.toolRotate },
+            ]}
+            onChange={setHandle}
+          />
+          <SmallBtn onClick={() => setAt(null)}>{t.partRelease}</SmallBtn>
+        </div>
       )}
       <Field label={t.partSink}>
         <Num label={t.partSink} value={depth} def={mode === "new" || !part ? 0 : +(heightOf(part) / 2).toFixed(2)} step={0.5} onChange={setSink} />
@@ -427,8 +542,7 @@ function usePlacing({ stats, busy, run, view, toolHit, color, setColor }: ToolPr
       {paint && mode !== "cut" && <Swatches value={color} onChange={setColor} />}
       {error && <span className="text-[12px] text-bad">{error}</span>}
       <Apply label={from ? t.partSave : mode === "add" ? t.partDoAdd : mode === "cut" ? t.partDoCut : at ? t.partDoPlace : t.shAdd} disabled={blocked} onClick={go} />
-      {at && <SmallBtn onClick={() => setAt(null)}>{t.partRelease}</SmallBtn>}
-      <Hint>{at ? t.hintPartPlaced : mode === "new" ? t.hintShape : t.hintPart}</Hint>
+      <Hint>{many ? t.hintPartMany : at ? t.hintPartPlaced : mode === "new" ? t.hintShape : t.hintPart}</Hint>
     </>
   );
 }

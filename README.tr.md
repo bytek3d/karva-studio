@@ -9,7 +9,7 @@
 3B baskı yapanlar için hızlı, sade bir **3B dosya önizleme ve düzenleme** uygulaması.
 Modeli açın, kontrol edin, onarın, baskıya hazırlayın ve tek tıkla slicer'a gönderin.
 
-![Önizleme: model bilgisi ve baskı kontrolü](docs/images/tr-preview.png)
+![Tek bir deliğin çapını değiştirme](docs/images/tr-diameter.png)
 
 ## Ne işe yarar?
 
@@ -18,13 +18,17 @@ Modeli açın, kontrol edin, onarın, baskıya hazırlayın ve tek tıkla slicer
 | Amacınız | Karva Studio'da |
 |---|---|
 | Dosyada ne olduğuna çabucak bakmak | Çift tıklayıp açın ya da Windows Gezgini'nde fareyle üzerine gelin |
-| Baskıya uygun mu, bozuk mu bilmek | Açık kenar, ters yüz, ince duvar ve destek isteyen çıkıntılar gösterilir |
+| Bilgisayardaki bütün 3B modelleri bulmak | **Keşfet** sekmesi diskleri tarar, modelleri resimleriyle listeler |
+| Baskıya uygun mu, bozuk mu bilmek | **Baskıya hazır mı?** altı konuyu denetler, her sorun için *Göster* ya da *Düzelt* sunar |
 | Bozuk ya da delikli modeli düzeltmek | Otomatik onar, delikleri kapat, bozuk alanı fırçayla onar |
 | 3B taramayı basılabilir yapmak | Taramadan katı, uçları kapat, fırçayla yumuşat |
 | Kırık bir parçayı tamamlamak | Kırığı tamamla: simetriden, çevreden ya da çizerek |
 | Yazıcıya sığmayan modeli basmak | Tablaya böl: pinli, birbirine geçen parçalar |
 | Modeli kişiselleştirmek | Yazı, SVG, yüzey deseni, renk, hazır şekil ekleme |
 | Ölçüsü yanlış modeli düzeltmek | İki noktayı ölçüp gerçek uzunluğu yazın |
+| Dar gelen tek bir deliği düzeltmek | Deliğe tıklayıp yeni çapını yazın; modelin geri kalanı aynı kalır |
+| Var olan deliğe vida dişi açmak | *Delik del* ile deliğe tıklayın: merkezi kendiliğinden bulunur, M10 ya da M15 gibi özel çap seçin |
+| Duvarı, yuvayı ya da yüksekliği değiştirmek | Yüzeye tıklayıp yeni ölçüyü yazın; yalnız orası kayar |
 
 **Kimler için?** 3B yazıcısı olan hobi kullanıcıları, tarama yapanlar, eğitimciler ve yedek parça onaranlar. İşletmede ya da para kazandıran bir işte kullanmak için [izin gerekir](#lisans).
 
@@ -40,8 +44,25 @@ Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve do
 
 ## Özellikler
 
+### Keşfet
+Bilgisayardaki 3B modelleri tek yerde görün.
+
+![Keşfet: bilgisayardaki modeller resimleriyle](docs/images/tr-explore.png)
+
+- Açtığınızda bütün sürücüler taranır, modeller küçük resmi, adı ve klasörüyle listelenir. Windows, program ve gizli klasörler atlanır.
+- Ada ya da klasöre göre arama; tür, boyut, değiştirme, oluşturma ve son erişim süzgeçleri; altı ayrı sıralama; resimli ya da satır görünümü.
+- Aynı dosyanın kopyaları tek görünür: ada değil içeriğe bakılır. Seçince bulunduğu bütün yerler listelenir; her yerden ayrı ayrı açılır, klasöründe gösterilir ya da silinir. En yeni kopya üsttedir, en eskisi işaretlidir.
+- "Slicer'da aç" dosyayı programda açmadan doğrudan slicer'a gönderir. Sağ tık menüsünde açma, slicer, bilgi, silme ve ötekiler vardır.
+- Modeli listede ve sağdaki önizlemede fareyle döndürün; önizlemede tekerlek yakınlaştırır, sağ tuş kaydırır.
+- Dosya silme: onay ister, dosya çöp kutusuna gider.
+- Canlı izleme (Windows): eklenen, taşınan ve silinen dosyalar birkaç saniyede listeye yansır. USB ve ağ sürücüleri taramayla güncellenir; tarama aralığı ayarlanır.
+- Klasör ağacı, favoriler ve son açtıklarınız. Seçilen modelin ölçüsü, üçgen sayısı ve tarihleri sağda görünür.
+- İstemediğiniz klasörü hariç tutun, tek dosyayı gizleyin, ağ sürücüsü gibi ek klasör ekleyin. Hepsi Keşfet ayarlarındadır; önbellek oradan temizlenip yeniden taranır.
+- Keşfet siz açana kadar kapalıdır. Liste ve resimler yalnız bilgisayarınızda durur, kapatınca silinir.
+
 ### Önizleme
-- Hazır görünümler (3D, üst, ön, sağ, sol, arka, alt), tıklanıp sürüklenen yön küpü, üçgen ağ görünümü, yumuşak/düz gölgeleme, tabla ve eksenler, ekran görüntüsü.
+- Hazır görünümler (3D, üst, ön, sağ, sol, arka, alt), yön küpü (yüze, kenara ya da köşeye tıklayın, sürükleyin, oklarla çevirin, ev düğmesiyle dönün), üçgen ağ görünümü, yumuşak/düz gölgeleme, tabla ve eksenler, ekran görüntüsü.
+- Fare: sol tuş döndürür, orta ve sağ tuş kaydırır, tekerlek yakınlaştırır. Düzenlemede model sürüklenince tablada taşınır.
 - Güncelleme: açılışta GitHub'daki son yayına bakar (Ayarlar'dan kapatılabilir). Kurulu uygulama, onaylarsanız yeni sürümü indirir, doğrular ve kurar; taşınabilir exe ve .deb paketi yayın sayfasını açar.
 - Bilgisayar puanı: Ayarlar'da işlemci, bellek ve ekran kartını 10 üzerinden ölçer, hangi büyüklükte ne beklemeniz gerektiğini ve gerekli yazılımları gösterir.
 - Yazıcı tablası: seçtiğiniz yazıcının baskı alanını çizer, sığmayan model kızarır.
@@ -53,7 +74,25 @@ Arayüz **Tauri 2 + React + Three.js** ile yazıldı. Geometri çekirdeği ve do
 - Türkçe ve İngilizce arayüz: ilk açılışta sistem dilini kullanır, değiştirirseniz seçiminizi hatırlar.
 
 ### Dosya yöneticisi önizlemesi
-- **Windows:** Gezgin'de küçük resimler ve fareyle üzerine gelince açılan, döndürülebilir 3B önizleme paneli. Panelden "Karva Studio ile aç" ya da "<slicer> ile aç" seçilebilir.
+Hiçbir program açmadan 3B dosyanın içinde ne olduğunu görün.
+
+![Windows Gezgini'nde fareyle önizleme](docs/images/tr-explorer.png)
+
+1. Gezgin'de ya da masaüstünde fareyi bir 3B dosyanın üzerinde bekletin. Yaklaşık yarım saniye sonra imlecin yanında panel açılır.
+2. Panelde model, dosya türü ve boyutu, üçgen sayısı, mm cinsinden ölçü ve değiştirme tarihi görünür.
+3. Fareyi panelin üstüne getirip modeli inceleyin: sürükleyince döner, sağ tuşla kayar, tekerlekle yakınlaşır.
+4. Dosyayı Karva Studio'da ya da doğrudan slicer'da açın; ok düğmesi bilgisayardaki öteki slicer'ları listeler.
+5. Fareyi çekince panel kapanır. Bu işi sistem tepsisindeki küçük yardımcı yapar, oradan duraklatılabilir.
+
+Büyük simge görünümlerinde dosyalar modelin resmiyle, rengi varsa renkli görünür:
+
+![Karva Studio'nun çizdiği küçük resimler](docs/images/thumbnails.png)
+
+Çift tıklayınca tam ekran açılır; sağda modelin ayrıntıları ve baskı kontrolü vardır:
+
+![Ayrıntı ekranı: model bilgisi ve baskı kontrolü](docs/images/tr-preview.png)
+
+- **Windows:** hem fareyle önizleme paneli hem küçük resimler.
 - **Linux:** freedesktop küçük resim sağlayıcısı (`karva-studio --thumbnail giriş çıkış boyut`).
 - **macOS:** Quick Look eklentisi henüz planlama aşamasında.
 - Hepsi Ayarlar penceresinden açılıp kapatılır, dosya türleri de buradan seçilir.
@@ -64,8 +103,12 @@ Araçlar üstteki şerit menüde Giriş, Modelle, Ağ ve onarım, Boya sekmeleri
 - **Model üzerinde:** taşı, döndür ve ölçekle tutamaçları; sürüklenip eğilebilen kesme düzlemi; oturabileceği yüzeylerin gösterilmesi. Shift adımlı ilerletir.
 - **Sağ tık menüsü:** bu yüzeyi yatır, buradan kes, bu parçayı boya / sil / yalnız bunu tut.
 - **Kısayollar:** V taşı, R döndür, S ölçekle, M aynala, L yatır, C kes, P it/çek, D delik, K şekillendir, T ölç, H içini boşalt, U yumuşat, A alanı boya, B fırça, G parçayı boya, J hazır şekil, I yüzey deseni, Y yazı, Z hamur, X renk değiştir, [ ] fırça boyu, Esc aracı bırak, Ctrl+D çoğalt, Ctrl+A hepsini seç, Delete modeli sil.
+- **Merkeze otur:** delik, parça, yazı, çizim ve ölçüm araçları deliğin, dikdörtgen cebin ya da düz yüzün ortasını kendisi bulur; panelden kapatılabilir.
+- **Silmeden önce sorar:** model, katman ve önbellek silinirken onay ister.
 
 Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açılır. Bütün işlemler geri alınabilir: 40 adıma kadar, Ctrl+Z / Ctrl+Y.
+
+![Baskıya hazır mı? Altı denetim, her birinde Göster ya da Düzelt](docs/images/tr-check.png)
 
 ![Fırçayla yalnız boyanan yeri sadeleştirme](docs/images/tr-brush.png)
 
@@ -89,9 +132,9 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | Dönüştür | Taşı, döndür (hızlı ±90°), ölçekle (mm/% ve birim dönüştürme: inç, cm, m), aynala |
 | Kes | Eksene dik ya da eğik düzlemle kes. Kesit kapatılır, delikli kesitler de desteklenir. Alt, üst ya da iki parça yan yana tutulabilir. |
 | Bağlantı | Kesilen parçalara pin, ayrı pin, tırnaklı geçme ya da M2–M8 vida yuvası (plastiğe diş, ısıl insert, somun). Yerler otomatik ya da kesite tıklayarak seçilir. |
-| Çoklu model | Aynı tablaya model ekle (+ ya da sürükle-bırak), tıklayarak seç, çoğalt, tablaya diz, parçalara ayır, birleştir. 3MF'de ayrı nesne olarak kaydedilir. |
+| Çoklu model | Aynı tablaya model ekle (+ ya da sürükle-bırak), tıklayarak seç, göz düğmesiyle ekranda gizle ya da göster, çoğalt, tablaya diz, parçalara ayır, birleştir. 3MF'de ayrı nesne olarak kaydedilir. |
 | Malzeme tahmini | %20 dolulukta yaklaşık gram (PLA), bilgi kartında. |
-| Ölçüm | İki nokta arası mesafe, X/Y/Z farkı ve açı; köşe ve kenarlara yapışır. Tek tıkla et kalınlığı. Gerçek uzunluğu yazınca model ona göre ölçeklenir. |
+| Ölçüm | İki nokta arası mesafe, X/Y/Z farkı ve açı; köşe ve kenarlara yapışır. Tek tıkla et kalınlığı, delik ya da milde çap. Gerçek uzunluğu yazınca model ona göre ölçeklenir. |
 | İçini boşalt | Seçilen duvar kalınlığını bırakıp içini boşaltır; boşaltma deliği yalnız ilk duvardan açılabilir. |
 | Önizleme | Modeli değiştiren araçlar önce sonucu gösterir; Uygula deyince modele işlenir, Vazgeç deyince model olduğu gibi kalır |
 | Katmanlar | Her işlem listede bir katmandır: kapatılır, silinir ya da çift tıklanıp ayarları değiştirilir |
@@ -100,19 +143,19 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | Bük / Bur | Modeli X, Y ya da Z boyunca burma, bükme, daraltma; canlı önizlemeli |
 | Hamur | Modeli oyun hamuru gibi tutup çekme, uzatıp bükme, şişirme, burma; canlı önizlemeli |
 | Yazı ve parça ekle | Kabartma/oyma yazı ve hazır şekiller; istenirse yüzeyin biçimini alır. Parçanın kendi okları ve halkaları vardır, sonradan çift tıklayıp ya da katmanındaki kalemle yeniden düzenlenir |
-| İnceleme | Kesit görünümü, destek isteyen çıkıntılar, ince duvarlar |
+| İnceleme | Baskıya hazır mı? (kapalı gövde, duvar kalınlığı, çıkıntı, tablaya sığma, tablaya oturma, kopuk parça), kesit görünümü, destek isteyen çıkıntılar, ince duvarlar |
 | İnce duvar | Seçtiğiniz kalınlıktan ince yerleri bulur ve yalnız onları kalınlaştırır; istenirse yalnız fırçayla boyanan yerlerde |
 | SVG / çizim | Hazır çizimi ya da kendi SVG'nizi tek parça olarak istediğiniz yere kabartır, oyar ya da ayrı model yapar |
 | Yüzeyden birleştir | İki parçayı tıkladığınız yüzeylerden yanaştırıp tek gövde yapar ya da aralarını doldurur |
 | Gövdeler | Üst üste binen gövdeleri kaynaştır, bir modeli diğerinden çıkar, iki modelin kesişimini al |
-| Mesh | Delik del (yuvarlak, kare, altıgen; istenirse M2–M20 vida dişiyle), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
+| Mesh | Tek bir yerin ölçüsünü değiştir (delik ya da mil çapı, duvar kalınlığı, yuva genişliği, yükseklik, deliğin yeri; geri kalan aynı kalır), delik del (birden çoğunu birlikte; yuvarlak, kare, altıgen; istenirse M2–M30 ya da özel çapta vida dişiyle; var olan deliğe merkezinden, istenirse önce doldurarak), düz yüzeyi it/çek, şekillendirme fırçası (kabart, oy, düzle, yumuşat, tut-çek) |
 | Renk | Kenarlarla sınırlı alanı seçip boya (kenar açısı ayarlanır), fırça ile boya (istenirse yalnız tıklanan alanda), parçayı boya, tümünü boya, rengi kaldır (renkler 3MF, PLY, OBJ ve OFF'a yazılır) |
 
 ### Asistan (yapay zekâ)
-- Üst çubuktaki yıldız düğmesi sohbet panelini açar: "yüksekliğini 100 mm yap", "ön yüzüne ALİ yaz", "dış yüzüne petek deseni ver" gibi istekleri programın araçlarıyla yapar.
+- Üst çubuktaki yıldız düğmesi sohbet panelini açar: "yüksekliğini 100 mm yap", "ön yüzüne ALİ yaz", "dış yüzüne petek deseni ver", "8 mm'lik deliği 10 yap", "baskıya hazır mı?" gibi istekleri programın araçlarıyla yapar.
 - Bilgisayarda kurulu ajanı kullanır: Claude (masaüstü uygulamasının içindeki de olur), Gemini CLI, Antigravity ya da Codex. İlk kullanımda gerekirse "Giriş yap" düğmesi çıkar. Anahtar istemez; ajan kendi hesabınızla çalışır, kullanım oradan düşer.
 - Her değişiklik önce önizlenir, siz onaylarsınız (isterseniz kapatılır). İşlemler katman olarak eklenir, geri alınabilir.
-- Yazdıklarınız ile modelin adı, ölçüleri ve katmanları ajanın hizmetine gider; model dosyası gitmez.
+- Yazdıklarınız ile modelin adı, ölçüleri (gerekince delikleri ve denetim sonucu) ve katmanları ajanın hizmetine gider; model dosyası gitmez. Keşfet'te arama isterseniz bulunan dosyaların adı ve bulunduğu klasörün adı gider, tam yolu gitmez.
 
 ### Slicer'a gönderme
 - Kurulu slicer'lar otomatik bulunur (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Creality Print vb.). Sistemin varsayılanı listenin başında gelir.
@@ -127,7 +170,7 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | PLY (ikili/ASCII) | ✔ | ✔ | ✔ |
 | OFF | ✔ | ✔ | ✔ |
 | 3MF (Bambu Studio / OrcaSlicer filament ve boya renkleri dahil) | ✔ | ✔ | ✔ |
-| STEP / STP | ✔ | — | — |
+| STEP / STP | ✔ (her gövde ayrı model olur) | — | — |
 | Nokta bulutu: PLY, OBJ, XYZ, PTS, ASC, PCD | ✔ | — | ✔ |
 
 ## Derleme ve çalıştırma

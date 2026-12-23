@@ -9,7 +9,7 @@
 A fast, simple **3D file viewer and editor** for people who 3D print.
 Open a model, check it, repair it, get it ready to print and send it to your slicer with one click.
 
-![Preview: model info and print check](docs/images/en-preview.png)
+![Changing the diameter of one hole](docs/images/en-diameter.png)
 
 ## What is it for?
 
@@ -18,13 +18,17 @@ Karva Studio covers the steps between getting a model (downloaded, scanned or de
 | You want to | In Karva Studio |
 |---|---|
 | See quickly what is in a file | Open it, or hover over it in Windows Explorer |
-| Know whether it will print well | Open edges, flipped faces, thin walls and overhangs are shown |
+| Find every 3D model on your computer | The **Explore** tab scans your drives and lists the models with pictures |
+| Know whether it will print well | **Ready to print?** checks six things and offers *Show* or *Fix* for each problem |
 | Fix a broken model or one with holes | Auto repair, fill holes, heal a bad area with a brush |
 | Make a 3D scan printable | Scan to solid, close open ends, smooth with a brush |
 | Complete a broken part | Rebuild break: from symmetry, from its surroundings or from your drawing |
 | Print a model too big for your printer | Split to plate: parts with pins that fit together |
 | Personalize a model | Text, SVG drawings, surface patterns, color, ready-made shapes |
 | Fix a model with the wrong size | Measure two points and type the real length |
+| Fix one hole that is too tight | Click the hole and type its new diameter; the rest of the model stays the same |
+| Thread a hole that is already there | Click the hole with *Drill hole*: its centre is found for you; choose M10 or a custom size such as M15 |
+| Change a wall, slot or height | Click the face and type the new size; only that spot moves |
 
 **Who is it for?** Hobbyists with a 3D printer, people who scan objects, teachers, and anyone repairing or replacing parts. Use in a business or for paid work [needs permission](#license).
 
@@ -46,8 +50,25 @@ Installers are on the [Releases](https://github.com/bytek3d/karva-studio/release
 
 ## Features
 
+### Explore
+See the 3D models on your computer in one place.
+
+![Explore: the models on this computer with their pictures](docs/images/en-explore.png)
+
+- Once you turn it on, all drives are scanned and the models are listed with a thumbnail, name and folder. Windows, program and hidden folders are skipped.
+- Search by name or folder; filter by type, size, modified, created or last accessed date; six ways to sort; picture or row view.
+- Copies of the same file appear once: contents are compared, not names. Select one to see every location; open it from there, show it in its folder or delete it. The newest copy is on top and the oldest is marked.
+- "Open in slicer" sends a file straight to your slicer without opening it here. The right-click menu has open, slicer, information, delete and more.
+- Rotate models with the mouse in the list and in the preview on the right; in the preview the wheel zooms and the right button pans.
+- Delete files: you are asked first, and the file goes to the recycle bin.
+- Live updates (Windows): files that are added, moved or deleted show up within seconds. USB and network drives are updated by scanning, at an interval you choose.
+- Folder tree, favorites and recently opened. The size, triangle count and dates of the selected model are on the right.
+- Exclude folders you do not want, hide single files, or add extra folders such as a network drive. All of this is in Explore settings, where you can also clear the cache and scan again.
+- Explore is off until you turn it on. The list and pictures stay on your computer and are deleted when you turn it off.
+
 ### Viewing
-- Ready-made views (3D, top, front, right, left, back, bottom), a view cube you can click and drag, triangle mesh view, smooth/flat shading, plate and axes, screenshots.
+- Ready-made views (3D, top, front, right, left, back, bottom), a view cube (click a face, edge or corner, drag it, turn it with the arrows, go back with the home button), triangle mesh view, smooth/flat shading, plate and axes, screenshots.
+- Mouse: left button rotates, middle and right buttons pan, the wheel zooms. In the editor, dragging a model moves it on the plate.
 - Printer plate: draws the build volume of your printer; models that do not fit turn red.
 - Layer slider: move through the model layer by layer, as in a slicer.
 - Open edges can be shown in a color that contrasts with the model.
@@ -59,13 +80,33 @@ Installers are on the [Releases](https://github.com/bytek3d/karva-studio/release
 - PC score: rates your processor, memory and graphics card out of 10 and tells you what model sizes to expect to work well.
 
 ### File manager preview
-- **Windows:** thumbnails in Explorer and a 3D preview panel that opens when you hover over a file and can be rotated. The panel can open the file in Karva Studio or in your slicer.
+See what is inside a 3D file without opening any program.
+
+![Hover preview in Windows Explorer](docs/images/en-explorer.png)
+
+1. Rest the mouse on a 3D file in Explorer or on the desktop. After about half a second the panel opens next to the pointer.
+2. The panel shows the model, file type and size, triangle count, dimensions in mm and the modified date.
+3. Move the mouse onto the panel to look around: drag to rotate, right-drag to pan, wheel to zoom.
+4. Open the file in Karva Studio, or straight in your slicer; the arrow lists the other slicers on your computer.
+5. Move the mouse away and the panel closes. A small helper in the system tray does this work; you can pause it there.
+
+In the large icon views, files show a picture of the model, with its colors when it has any:
+
+![Thumbnails drawn by Karva Studio](docs/images/thumbnails.png)
+
+Double-clicking opens the full view, with the model details and print check on the right:
+
+![Full view: model details and print check](docs/images/en-preview.png)
+
+- **Windows:** both the hover panel and the thumbnails.
 - **Linux:** freedesktop thumbnailer (`karva-studio --thumbnail input output size`).
 - **macOS:** a Quick Look extension is planned.
 - Everything can be turned on or off in Settings, including which file types are covered.
 
 ### Editing
 Tools are grouped in a ribbon with the tabs Home, Modeling, Mesh & repair and Paint. A tool with settings opens its own panel over the view.
+
+![Ready to print? Six checks, each with Show or Fix](docs/images/en-check.png)
 
 ![Simplifying only the area painted with the brush](docs/images/en-brush.png)
 
@@ -87,18 +128,18 @@ Tools are grouped in a ribbon with the tabs Home, Modeling, Mesh & repair and Pa
 | Place on plate | Lay flat on a chosen face, auto orient by goal (least support, strongest, smoothest surface, widest base, lowest or balanced), drop to plate, center |
 | Print supports | Tree, pillar or wall supports built right on the model, shown live. Places are chosen automatically, by brush or by clicking; spacing, gap, tip, trunk, threshold angle and separate top and bottom interface layers are adjustable, and areas can be blocked. Supports can join the model or stay a separate model. They are saved and sent to the slicer with the model |
 | Transform | Move, rotate, scale (mm, % and unit conversion), mirror |
-| Measure | Distance, X/Y/Z difference and angle between two points, wall thickness with a single click. Type the real length and the model is scaled to match |
+| Measure | Distance, X/Y/Z difference and angle between two points; wall thickness, or the diameter of a hole or shaft, with a single click. Type the real length and the model is scaled to match |
 | Cut | Straight or tilted cutting plane, with capped sections. Keep one side or both |
 | Connectors | Pins, separate pins, snaps or M2–M8 screw holes for cut parts; placed automatically or by clicking |
-| Multiple models | Add models to the same plate, duplicate, arrange, split into parts, merge. Saved as separate objects in 3MF |
+| Multiple models | Add models to the same plate, hide or show each one with its eye button, duplicate, arrange, split into parts, merge. Saved as separate objects in 3MF |
 | Bodies | Fuse overlapping bodies, subtract one model from another, intersect |
 | Join by faces | Brings two parts together at the faces you click, or fills the gap between them |
 | Hollow | Hollows the model to a wall thickness, with an optional drain hole |
 | Text and parts | Raised or engraved text and ready-made shapes that can follow the surface. They can be edited again later |
 | SVG / drawing | Raises, engraves or adds a ready-made drawing or your own SVG as a separate model |
 | Surface pattern | 65 patterns and 30 drawings (wood, leather, woven, geometric, stone and more) or your own SVG; on the whole model, one side, an area or a brushed spot |
-| Shape | Drill holes, optionally with M2–M20 threads, push/pull flat faces, sculpting brush, clay, bend and twist |
-| Inspect | Section view, overhangs that need support, thin walls |
+| Shape | Change a single dimension (hole or shaft diameter, wall thickness, slot width, height, hole position) without touching the rest, drill holes (several at once), optionally with M2–M30 or custom-size threads and from the centre of an existing hole (which can be filled first), push/pull flat faces, sculpting brush, clay, bend and twist |
+| Inspect | Ready to print? (closed body, wall thickness, overhangs, plate fit, plate contact, loose parts), section view, overhangs that need support, thin walls |
 | Color | Paint an area, brush, a whole part or everything. Colors are saved to 3MF, PLY, OBJ and OFF |
 | Layers | Every operation is a layer you can turn off, delete or double-click to change its settings |
 | Project file | `.3bc` keeps the model, layers and settings in one file so you can continue later |
@@ -126,13 +167,17 @@ You can undo up to 40 steps with Ctrl+Z / Ctrl+Y.
 | I | Surface pattern | Delete | Delete model |
 | Y | Text | Ctrl+O / Ctrl+S | Open / save |
 
+**Snap to centre:** the hole, part, text, drawing and measuring tools find the centre of a hole, a rectangular pocket or a flat face by themselves; you can turn this off in the panel.
+
+**Asks before deleting:** deleting a model, a layer or the cache needs your confirmation.
+
 </details>
 
 ### Assistant (AI)
-- The star button in the top bar opens a chat: requests such as "make it 100 mm tall", "write ALI on the front" or "put a honeycomb pattern on the outside" are carried out with the program's own tools.
+- The star button in the top bar opens a chat: requests such as "make it 100 mm tall", "write ALI on the front" or "put a honeycomb pattern on the outside", "make the 8 mm hole 10 mm" or "is this ready to print?" are carried out with the program's own tools.
 - It uses an agent already on your computer: Claude, Gemini CLI, Antigravity or Codex. No API key is needed; the agent runs with your own account and its usage counts there.
 - Every change is previewed first and you approve it (this can be turned off). Changes are added as layers and can be undone.
-- What you type, plus the model's name, dimensions and layers, is sent to the agent's service. The model file is not sent.
+- What you type, plus the model's name, dimensions (including holes and print-check results when needed) and layers, is sent to the agent's service. The model file is not sent. If you ask it to search Explore, the names of the files found and of their folders are sent, never the full path.
 
 ### Send to slicer
 - Installed slicers are found automatically (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Creality Print and others).
@@ -147,7 +192,7 @@ You can undo up to 40 steps with Ctrl+Z / Ctrl+Y.
 | PLY (binary/ASCII) | ✔ | ✔ | ✔ |
 | OFF | ✔ | ✔ | ✔ |
 | 3MF (including Bambu Studio / OrcaSlicer filament and paint colors) | ✔ | ✔ | ✔ |
-| STEP / STP | ✔ | — | — |
+| STEP / STP | ✔ (each body becomes a separate model) | — | — |
 | Point clouds: PLY, OBJ, XYZ, PTS, ASC, PCD | ✔ | — | ✔ |
 
 ## Building from source

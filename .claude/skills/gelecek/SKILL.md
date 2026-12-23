@@ -20,6 +20,8 @@ Yeni fikir şu soruların çoğuna "evet" demeli:
 ## Her yeni araçta uyulacaklar (kullanıcının koyduğu kurallar)
 - Modeli değiştiren araç önce **önizler**, sonra Uygula ile işler; katman olur, çift tıklayınca yeniden düzenlenir, geri alınır.
 - Uzun işlem Esc ile durur (`cancel::check`).
+- Yer seçen araç merkeze oturur: `pick` etkileşimine `centre`, panele "Merkeze otur" kutusu (`useCentre`), ajan komutuna `centre: [x,y,z]`.
+- Silen düğme `useSure` ile onay sorar.
 - Bozuk modelde hata verip bırakma: kendin onar ve devam et.
 - Ayarlarda sayı alanı + eksi/artı düğmesi, ayar başına sıfırlama; panel kaydırma istemeden sığmalı.
 - Üzerine gelince çizimli ipucu, TR ve EN metin, asistanın kullanabilmesi için `EditOp` + `assistant-guide.md`.

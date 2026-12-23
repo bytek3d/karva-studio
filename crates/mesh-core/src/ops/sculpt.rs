@@ -179,6 +179,21 @@ fn flat_region(m: &Mesh, face: usize) -> HashSet<usize> {
     out
 }
 
+/// Birden çok düz yüzeyi, her birini kendi normali boyunca iter. `push_pull` yüz sırasını bozmaz: numaralar geçerli kalır
+pub fn push_pull_all(m: &mut Mesh, faces: &[usize], dist: f32) -> Result<(), String> {
+    let mut done: HashSet<usize> = HashSet::new();
+    for &f in faces {
+        if f >= m.faces.len() {
+            return Err("Geçersiz yüz".into());
+        }
+        if !done.contains(&f) {
+            done.extend(flat_region(m, f));
+            push_pull(m, f, dist)?;
+        }
+    }
+    Ok(())
+}
+
 /// Düz yüzeyi normali boyunca `dist` mm iter (+ dışa, − içe). Yan yüzler normale paralelse uzar/kısalır,
 /// değilse yeni duvar örülür.
 pub fn push_pull(m: &mut Mesh, face: usize, dist: f32) -> Result<(), String> {
@@ -268,7 +283,7 @@ pub fn push_pull(m: &mut Mesh, face: usize, dist: f32) -> Result<(), String> {
 }
 
 /// Işının üçgene uzaklığı
-fn ray(o: [f32; 3], d: [f32; 3], t: [[f32; 3]; 3]) -> Option<f32> {
+pub(super) fn ray(o: [f32; 3], d: [f32; 3], t: [[f32; 3]; 3]) -> Option<f32> {
     let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
     let p = cross(d, e2);
     let det = dot(e1, p);
@@ -313,6 +328,20 @@ mod tests {
         let mut m = block();
         let f = top(&m);
         assert!(push_pull(&mut m, f, -10.0).is_err());
+    }
+
+    #[test]
+    fn push_pull_many() {
+        // üst ve bir yan yüz birlikte; aynı yüzeyden iki yüz bir kez itilir
+        let mut m = block();
+        let t = top(&m);
+        let b = m.aabb();
+        let side = (0..m.faces.len()).find(|&f| m.tri(f).iter().all(|v| (v[0] - b.max[0]).abs() < 1e-3)).unwrap();
+        let twin = (0..m.faces.len()).rfind(|&f| m.face_normal(f)[2] > 0.9).unwrap();
+        assert_ne!(t, twin);
+        push_pull_all(&mut m, &[t, side, twin], 2.0).unwrap();
+        let s = compute(&m);
+        assert!(s.watertight && (s.volume as f32 - 42.0 * 30.0 * 12.0).abs() < 0.5, "{s:?}");
     }
 
     #[test]

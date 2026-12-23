@@ -96,8 +96,11 @@ export function buildBvh(P: Float32Array, I: Uint32Array): Bvh {
   return { order, box, first };
 }
 
+/** Kenar payı: iki üçgenin tam ortak kenarına gelen ışın yuvarlama yüzünden ikisini de kaçırıp arkadaki yüze vurmasın */
+const EDGE = 1e-6;
+
 /** Işının ilk kestiği üçgen (iki yüzü de); `bvh` hazır değilse bütün üçgenlere bakar */
-export function castRay(P: Float32Array, I: Uint32Array, bvh: Bvh | null, [ox, oy, oz]: ArrayLike<number> & Iterable<number>, [dx, dy, dz]: ArrayLike<number> & Iterable<number>): { face: number; dist: number } | null {
+export function castRay(P: Float32Array, I: Uint32Array, bvh: Bvh | null, [ox, oy, oz]: ArrayLike<number> & Iterable<number>, [dx, dy, dz]: ArrayLike<number> & Iterable<number>, /** atlanan yüzler: [ilk, son) */ skip: [number, number][] = []): { face: number; dist: number } | null {
   let best = Infinity;
   let face = -1;
   const test = (f: number) => {
@@ -110,12 +113,12 @@ export function castRay(P: Float32Array, I: Uint32Array, bvh: Bvh | null, [ox, o
     if (det === 0) return;
     const tx = ox - ax, ty = oy - ay, tz = oz - az;
     const s = (tx * px + ty * py + tz * pz) / det;
-    if (s < 0 || s > 1) return;
+    if (s < -EDGE || s > 1 + EDGE) return;
     const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux;
     const r = (dx * qx + dy * qy + dz * qz) / det;
-    if (r < 0 || s + r > 1) return;
+    if (r < -EDGE || s + r > 1 + EDGE) return;
     const d = (vx * qx + vy * qy + vz * qz) / det;
-    if (d > 0 && d < best) {
+    if (d > 0 && d < best && !skip.some(([a, b]) => f >= a && f < b)) {
       best = d;
       face = f;
     }

@@ -21,7 +21,7 @@ export interface RibbonTab {
   groups: { key: keyof T & `grp${string}`; tools: Tool[] }[];
 }
 
-/** Üçgen ağ görünümü: iki sekmede de durur */
+/** Üçgen ağ görünümü: görüntünün altındaki çubukta da durur */
 const WIRE: Tool = { id: "wire", key: "toolWire", shortcut: "w", action: "wire" };
 
 /** Şerit menü: sekme → grup → araç. `op`'u olmayan araç ayar panelini açar. */
@@ -59,7 +59,7 @@ export const RIBBON: RibbonTab[] = [
           { id: "center", key: "toolCenter", op: { op: "center" } },
         ],
       },
-      { key: "grpInspect", tools: [{ id: "measure", key: "toolMeasure", shortcut: "t" }, { id: "section", key: "toolSection" }, { id: "overhang", key: "toolOverhang" }, { id: "thickness", key: "toolThickness" }, WIRE] },
+      { key: "grpInspect", tools: [{ id: "measure", key: "toolMeasure", shortcut: "t" }, { id: "section", key: "toolSection" }, { id: "overhang", key: "toolOverhang" }, { id: "thickness", key: "toolThickness" }, { id: "printCheck", key: "toolPrintCheck" }] },
     ],
   },
   {
@@ -91,6 +91,7 @@ export const RIBBON: RibbonTab[] = [
         tools: [
           { id: "pushPull", key: "toolPushPull", shortcut: "p" },
           { id: "drill", key: "toolDrill", shortcut: "d" },
+          { id: "resizeRound", key: "toolResizeRound" },
           { id: "hollow", key: "toolHollow", shortcut: "h" },
           { id: "sculpt", key: "toolSculpt", shortcut: "k" },
           { id: "clay", key: "toolClay", shortcut: "z" },

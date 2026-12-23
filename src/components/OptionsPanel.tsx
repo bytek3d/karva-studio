@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import * as THREE from "three";
 import { Lock, RotateCcw, Unlock, X } from "lucide-react";
 import { fmt, useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS, hexToRgba, toolById } from "../lib/tools";
-import { isCloud, planConnectors, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3, type RegionAction } from "../lib/api";
+import { dimAt, dimBetween, type DimMoving, type Gap, isCloud, isFull, type Picked, type Place, planConnectors, roundAt, type RoundInfo, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3, type RegionAction } from "../lib/api";
 import type { ClayKind } from "../lib/clay";
 import type { Hit, SceneView } from "../lib/scene";
 import { fmtInt, fmtNum } from "../lib/format";
@@ -14,14 +14,16 @@ import { ToolArt } from "./ToolArt";
 import { IconButton } from "./ui";
 import { Texture } from "./TexturePanel";
 import { Swatches } from "./Toolbox";
-import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, type Rim, RimChoice, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, useReset, XYZ, ZERO } from "./controls";
+import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Picks, type Rim, RimChoice, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, useReset, XYZ, ZERO } from "./controls";
 import { Waiting } from "./Waiting";
 import { CloseHole, Defects, Heal, Reconstruct, Remesh, Repair, SelectFaces, Solidify, Mend } from "./MeshTools";
 import { Deform, Overhang, Section, Thickness } from "./InspectTools";
 import { memoKey, resumedOp } from "../lib/memo";
-import { THREAD_GAP, THREADS } from "../lib/threads";
+import { useCentre } from "../lib/centre";
+import { coreOf, pitchFor, THREAD_GAP, THREADS } from "../lib/threads";
 import { PlateSplit } from "./PlatePanel";
 import { AutoOrient, SupportTool } from "./PrintTools";
+import { PrintCheck } from "./PrintCheck";
 import { partKey, Shape, SvgPart, TextPart } from "./PartTools";
 
 // ---------------------------------------------------------------- araç seçenekleri
@@ -46,6 +48,10 @@ export interface ToolProps {
   /** sağ tık menüsünden it/çek ve delik: başlangıç yüzü */
   toolHit: Hit | null;
   done: () => void;
+  /** başka bir araca geçer; `at` o aracın başlangıç yüzü */
+  open: (id: string, at?: Hit) => void;
+  /** modele destek eklenmiş */
+  supported?: boolean;
   /** bu aracın modele uygulanmış işlemlerini geri alır; yoksa tanımsız */
   original?: () => void;
   /** ayar değişti: gösterilen önizleme artık bu ayarın sonucu değil */
@@ -416,13 +422,15 @@ function useConnectors({ stats, target, view, n, d, room, from }: { from?: Conne
   return { ui, blocked: on && (!plan || bad || !plan.points.length), value: on && plan?.points.length ? { ...c, points: plan.points } : undefined };
 }
 
-function PushPull({ stats, busy, run, view, toolHit }: ToolProps) {
+function PushPull({ stats, busy, run, view, toolHit, stale }: ToolProps) {
   const t = useT();
   const [from] = useState(() => resumedOp("pushPull"));
-  const [sel, setSel] = useState<{ face: number; point: Vec3; normal: Vec3 } | null>(() => {
-    const h = from ? view()?.faceHit(from.face) : toolHit;
-    return h ? { face: h.face, point: h.point.toArray(), normal: h.normal.toArray() } : null;
-  });
+  const plane = (h: Hit) => ({ face: h.face, point: h.point.toArray() as Vec3, normal: h.normal.toArray() as Vec3 });
+  /** birlikte itilecek yüzeyler; ok sonuncudadır */
+  const [list, setList] = useState(() => (from ? [from.face, ...(from.more ?? [])].map((f) => view()?.faceHit(f)) : [toolHit]).filter((h) => !!h).map(plane));
+  const sel = list[list.length - 1] ?? null;
+  /** uygulandı: sonraki tıklama yeni seçim başlatır */
+  const over = useRef(false);
   const [dist, setDist] = useState(from?.distance ?? 0);
   const latest = useLatest(run);
   // kendi işlemimizden sonra seçim kalır; başka değişiklikte (geri al) yüz dizinleri kayar, seçim bırakılır
@@ -431,24 +439,40 @@ function PushPull({ stats, busy, run, view, toolHit }: ToolProps) {
   useEffect(() => {
     if (seen.current === stats) return;
     seen.current = stats;
-    if (!own.current) setSel(null);
+    if (!own.current) setList([]);
     own.current = false;
   }, [stats]);
   const apply = async (v: number) => {
     if (!sel) return false;
     own.current = true;
-    const ok = await latest.current({ op: "pushPull", face: sel.face, distance: v });
+    const ok = await latest.current({ op: "pushPull", face: list[0].face, distance: v, ...(list.length > 1 && { more: list.slice(1).map((s) => s.face) }) });
     if (ok) {
-      setSel({ ...sel, point: sel.point.map((x, i) => x + sel.normal[i] * v) as Vec3 });
+      setList(list.map((s) => ({ ...s, point: s.point.map((x, i) => x + s.normal[i] * v) as Vec3 })));
+      over.current = true;
       setDist(0);
     } else own.current = false;
     return ok;
   };
   const applyRef = useLatest(apply);
+  const change = (l: typeof list) => {
+    stale?.();
+    setList(l);
+  };
+  const toggle = useLatest((h: Hit) => {
+    const old = over.current ? [] : list;
+    over.current = false;
+    const same = view()!.regionOf(h.face);
+    change(old.some((s) => same.has(s.face)) ? old.filter((s) => !same.has(s.face)) : [...old, plane(h)]);
+  });
   useEffect(() => {
-    view()?.setInteraction({ kind: "pick", highlight: true, onPick: (h) => setSel({ face: h.face, point: h.point.toArray(), normal: h.normal.toArray() }) });
+    view()?.setInteraction({ kind: "pick", highlight: true, onPick: (h) => toggle.current(h) });
     return () => view()?.setInteraction(null);
-  }, [view]);
+  }, [view, toggle]);
+  useEffect(() => {
+    const v = view();
+    v?.setPicked(new Set(list.slice(0, -1).flatMap((s) => [...v.regionOf(s.face)])), "#1fa463", 0.55);
+    return () => v?.setPicked(null);
+  }, [list, stats, view]);
   useEffect(() => {
     const v = view();
     v?.setPull(sel && { ...sel, onChange: setDist, onCommit: (x) => applyRef.current(x) });
@@ -462,6 +486,7 @@ function PushPull({ stats, busy, run, view, toolHit }: ToolProps) {
       <Field label={t.optDistance}>
         <Num label={t.optDistance} value={dist} def={0} step={0.5} onChange={setDist} onEnter={go} />
       </Field>
+      <Picks n={list.length} last={() => change(list.slice(0, -1))} none={() => change([])} />
       <Apply disabled={busy || !sel || !dist} onClick={go} />
       <Hint>{t.hintPushPull}</Hint>
     </>
@@ -469,48 +494,103 @@ function PushPull({ stats, busy, run, view, toolHit }: ToolProps) {
 }
 
 /** Metrik vidanın serbest geçiş deliği (mm) */
-const CLEARANCE: Record<string, number> = { M2: 2.4, "M2.5": 2.9, M3: 3.4, M4: 4.5, M5: 5.5, M6: 6.6, M8: 9 };
+const CLEARANCE: Record<string, number> = { M2: 2.4, "M2.5": 2.9, M3: 3.4, M4: 4.5, M5: 5.5, M6: 6.6, M8: 9, M10: 11, M12: 13.5, M14: 15.5, M16: 17.5, M18: 20, M20: 22, M24: 26, M30: 33 };
 
-function Drill({ busy, run, view, toolHit }: ToolProps) {
+/** Delinecek yer; `filled`: yeniden düzenlenen işlemde önce doldurulan delik */
+type Spot = Hit & { filled?: boolean };
+
+function Drill({ busy, run, view, toolHit, stale }: ToolProps) {
   const t = useT();
   const [from] = useState(() => resumedOp("drill"));
-  const [dia, setDia] = useState(from?.diameter ?? 5);
+  const [dia, setDia] = useState(from && !from.thread ? from.diameter : 5);
   const [mode, setMode] = useState<"through" | "wall" | "blind">(!from || !from.depth ? "through" : from.depth < 0 ? "wall" : "blind");
   const [depth, setDepth] = useState(from && from.depth > 0 ? from.depth : 5);
   const [sides, setSides] = useState(from?.sides ?? 0);
   const [threaded, setThreaded] = useState(!!from?.thread);
   const [screw, setScrew] = useState(from?.thread ? from.diameter : 6);
+  const [pitch, setPitch] = useState(from?.thread?.pitch ?? pitchFor(6));
+  /** listede olmayan çap ya da adım */
+  const [own, setOwn] = useState(!!from?.thread && THREADS.find((x) => x[0] === from.diameter)?.[1] !== from.thread.pitch);
   const [gap, setGap] = useState(from?.thread?.gap ?? THREAD_GAP);
-  const pitch = THREADS.find((x) => x[0] === screw)?.[1] ?? 1;
-  const [at, setAt] = useState<Hit | null>(() => (from ? { face: 0, point: new THREE.Vector3(...from.point), normal: new THREE.Vector3(...from.normal) } : toolHit));
-  const drill = async (h: Hit) => {
-    if (await run({ op: "drill", point: h.point.toArray(), normal: h.normal.toArray(), diameter: threaded ? screw : dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides: threaded ? 0 : sides, ...(threaded && { thread: { pitch, gap } }) })) setAt(null);
+  const [fill, setFill] = useState(!!from?.fill);
+  const [centre, setCentre] = useCentre();
+  /** birlikte açılacak yerler, tıklama sırasıyla */
+  const [spots, setSpots] = useState<Spot[]>(() =>
+    from ? [from, ...(from.more ?? [])].map((s) => ({ face: 0, point: new THREE.Vector3(...s.point), normal: new THREE.Vector3(...s.normal), filled: s.fill })) : toolHit ? [toolHit] : []
+  );
+  // son tıklanan yerde zaten bir delik var
+  const last = spots[spots.length - 1];
+  const mouth = last?.centre?.open ? last.centre : null;
+  const wide = threaded ? screw + gap : dia;
+  /** bu delikte alınacak malzeme kalmıyor */
+  const loose = (h: Hit) => !fill && !!h.centre?.open && h.centre.shape === "round" && wide <= h.centre.size[0] + 0.01;
+  const half = threaded && !fill && spots.some((h) => h.centre?.open && h.centre.shape === "round" && !loose(h) && h.centre.size[0] > coreOf(wide, pitch) + 0.1);
+  const canFill = spots.some((h) => (h.centre ? h.centre.open && h.centre.shape === "round" : h.filled));
+  const tight = spots.some(loose);
+  const drill = async (list: Spot[]) => {
+    if (!list.length || list.some(loose)) return;
+    const [first, ...more] = list.map((h) => ({ point: h.point.toArray(), normal: h.normal.toArray(), ...(fill && (h.centre ? h.centre.open && h.centre.shape === "round" : h.filled) && { fill: true }) }));
+    if (await run({ op: "drill", ...first, diameter: threaded ? screw : dia, depth: mode === "through" ? 0 : mode === "wall" ? -1 : depth, sides: threaded ? 0 : sides, ...(threaded && { thread: { pitch, gap } }), ...(more.length && { more }) })) setSpots([]);
   };
-  const latest = useLatest(drill);
+  const change = (list: Spot[]) => {
+    setSpots(list);
+    if (list.length && !list.some(loose)) void drill(list);
+    else stale?.();
+  };
+  /** seçilmiş yere yeniden tıklamak onu kaldırır */
+  const toggle = (h: Hit) => {
+    const near = (s: Spot) => s.point.distanceTo(h.point) < wide / 2 && s.normal.dot(h.normal) > 0.7;
+    change(spots.some(near) ? spots.filter((s) => !near(s)) : [...spots, h]);
+  };
+  const latest = useLatest(toggle);
   useEffect(() => {
     view()?.setInteraction({
       kind: "pick",
       ring: (threaded ? screw : dia) / 2,
-      onPick: (h) => {
-        // ölçü değişirse aynı yerde yeniden önizlenebilsin
-        setAt(h);
-        latest.current(h);
-      },
+      centre: centre ? "in" : undefined,
+      onPick: (h) => latest.current(h),
     });
     return () => view()?.setInteraction(null);
-  }, [dia, threaded, screw, view, latest]);
+  }, [dia, threaded, screw, centre, view, latest]);
+  useEffect(() => {
+    view()?.setRounds(spots.map((h) => ({ at: h.point.toArray(), dir: h.normal.toArray(), radius: wide / 2 })));
+    return () => view()?.setRounds([]);
+  }, [spots, wide, view]);
+  const pick = (d: number) => {
+    setScrew(d);
+    setPitch(pitchFor(d));
+  };
   return (
     <>
       <Check label={t.drThread} value={threaded} def={false} onChange={setThreaded} />
       {threaded ? (
         <>
           <Field label={t.drScrew}>
-            <select aria-label={t.drScrew} className={SELECT} value={screw} onChange={(e) => setScrew(+e.target.value)}>
+            <select
+              aria-label={t.drScrew}
+              className={SELECT}
+              value={own ? "own" : screw}
+              onChange={(e) => {
+                setOwn(e.target.value === "own");
+                if (e.target.value !== "own") pick(+e.target.value);
+              }}
+            >
               {THREADS.map(([d, p]) => (
                 <option key={d} value={d}>{`M${d} × ${p}`}</option>
               ))}
+              <option value="own">{t.drOwn}</option>
             </select>
           </Field>
+          {own && (
+            <>
+              <Field label={t.drScrewDia}>
+                <Num label={t.drScrewDia} value={screw} step={1} onChange={(v) => pick(Math.min(200, Math.max(1, v)))} />
+              </Field>
+              <Field label={t.drPitch}>
+                <Num label={t.drPitch} value={pitch} def={pitchFor(screw)} step={0.25} onChange={(v) => setPitch(+Math.min(screw * 0.4, Math.max(0.2, v)).toFixed(3))} />
+              </Field>
+            </>
+          )}
           <Slider label={t.drGap} value={gap} def={THREAD_GAP} onChange={setGap} min={0} max={0.8} step={0.05} unit=" mm" nudge={0.05} />
           <Hint>{screw < 6 ? t.drSmall : t.drThreadTip}</Hint>
         </>
@@ -554,8 +634,187 @@ function Drill({ busy, run, view, toolHit }: ToolProps) {
           <Num label={t.optDepth} value={depth} def={5} step={0.5} onChange={(v) => setDepth(Math.max(0.1, v))} />
         </Field>
       )}
-      {at && <Apply disabled={busy} onClick={() => drill(at)} />}
+      <Check label={t.centreOn} value={centre} def={true} onChange={setCentre} />
+      {mouth && <Value label={t.drFound}>{mouth.shape === "round" ? `Ø ${fmtNum(mouth.size[0], 2)} mm` : `${fmtNum(mouth.size[0], 2)} × ${fmtNum(mouth.size[1], 2)} mm`}</Value>}
+      {canFill && <Check label={t.drFill} value={fill} def={false} onChange={setFill} />}
+      {tight && <Hint>{t.drLoose}</Hint>}
+      {half && <Hint>{t.drHalf}</Hint>}
+      <Picks n={spots.length} last={() => change(spots.slice(0, -1))} none={() => change([])} />
+      {last && <Apply disabled={busy || tight} onClick={() => drill(spots)} />}
       <Hint>{t.hintDrill}</Hint>
+    </>
+  );
+}
+
+/** Yuvarlak yerin ölçüleri */
+function RoundValues({ r }: { r: RoundInfo }) {
+  const t = useT();
+  const mm = (x: number) => `${fmtNum(x, 2)} mm`;
+  return (
+    <>
+      <Value label={isFull(r) ? (r.hole ? t.roundHole : t.roundShaft) : t.roundPiece}>Ø {mm(r.radius * 2)}</Value>
+      {!isFull(r) && <Value label={t.roundRadius}>{mm(r.radius)}</Value>}
+      <Value label={t.roundLength}>{mm(r.length)}</Value>
+    </>
+  );
+}
+
+/** Ölç aracından gelen ikinci nokta */
+let handed: Hit | null = null;
+
+type RoundPick = Picked & { round: RoundInfo };
+const fullRound = (x: Picked | "none" | null): x is RoundPick => !!x && x !== "none" && !!x.round && isFull(x.round);
+
+/** Tek bir yerin ölçüsü (çap, kalınlık, yuva, yükseklik, delik yeri); modelin geri kalanı değişmez */
+function ResizeRound({ stats, busy, run, view, toolHit, stale }: ToolProps) {
+  const t = useT();
+  const [oldDia] = useState(() => resumedOp("resizeRound"));
+  const [oldGap] = useState(() => resumedOp("setDistance"));
+  const [first, setFirst] = useState<Picked | "none" | null>(() => (oldGap ? { ...oldGap.a, round: null, across: [oldGap.b] } : null));
+  /** `first` ile aynı çapa getirilecek öteki yuvarlak yerler, tıklama sırasıyla */
+  const [picks, setPicks] = useState<RoundPick[]>([]);
+  /** elle seçilen ikinci yer; yoksa karşı yüzeylerden `side` */
+  const [second, setSecond] = useState<Place | null>(null);
+  const [side, setSide] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [gap, setGap] = useState<Gap | null>(null);
+  const [why, setWhy] = useState("");
+  const [dia, setDia] = useState(oldDia?.diameter ?? 0);
+  const [dist, setDist] = useState(oldGap?.distance ?? 0);
+  const [moving, setMoving] = useState<DimMoving>(oldGap?.moving ?? "first");
+  const last = useRef(0);
+  const fresh = useRef(!oldGap);
+  const choose = (l: RoundPick[]) => {
+    setPicks(l.slice(0, -1));
+    setFirst(l[l.length - 1] ?? null);
+  };
+  const pick = async (h: Hit, add: boolean) => {
+    const n = ++last.current;
+    stale?.();
+    const p = await dimAt(h.face, h.point.toArray()).catch(() => null);
+    if (n !== last.current) return;
+    fresh.current = true;
+    setAdding(false);
+    if (add && p) return setSecond(p);
+    setSecond(null);
+    setSide(0);
+    const now = [...picks, first].filter(fullRound);
+    if (!second && now.length && fullRound(p)) {
+      // yeniden tıklamak seçimi kaldırır
+      const twin = (x: RoundPick) => Math.hypot(...x.round.center.map((v, i) => v - p.round.center[i])) < 0.05 && Math.abs(x.round.radius - p.round.radius) < 0.01;
+      return choose(now.some(twin) ? now.filter((x) => !twin(x)) : [...now, p]);
+    }
+    setPicks([]);
+    setFirst(p ?? "none");
+    if (p?.round) setDia(+(p.round.radius * 2).toFixed(2));
+  };
+  const latest = useLatest((h: Hit) => pick(h, adding));
+  useEffect(() => {
+    view()?.setInteraction({ kind: "pick", highlight: true, edge: 40, onPick: (h) => void latest.current(h) });
+    return () => view()?.setInteraction(null);
+  }, [view, latest]);
+  useEffect(() => {
+    if (!toolHit) return;
+    const b = handed;
+    handed = null;
+    void pick(toolHit, false).then(() => b && pick(b, true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toolHit]);
+  // model değişince seçilen yer eskir
+  const model = useRef(stats);
+  useEffect(() => {
+    if (model.current === stats) return;
+    model.current = stats;
+    last.current++;
+    setPicks([]);
+    setFirst(null);
+    setSecond(null);
+    setAdding(false);
+  }, [stats]);
+  const a = first === "none" ? null : first;
+  const b = second ?? a?.across[side] ?? null;
+  useEffect(() => {
+    let live = true;
+    setGap(null);
+    setWhy("");
+    if (a && b)
+      dimBetween(a, b).then(
+        (g) => {
+          if (!live) return;
+          setGap(g);
+          if (fresh.current) setDist(+g.distance.toFixed(2));
+          fresh.current = true;
+        },
+        (e) => live && setWhy(String(e)),
+      );
+    return () => {
+      live = false;
+    };
+  }, [a, b]);
+  const r = a?.round && !second ? a.round : null;
+  useEffect(() => {
+    const v = view();
+    if (r) v?.setMeasure({ points: [r.at], rounds: [...picks.map((p) => p.round), r], label: `Ø ${fmtNum(r.radius * 2, 2)} mm` });
+    else if (a && gap) v?.setMeasure({ points: [gap.from, gap.to], rounds: a.round ? [a.round] : [], label: `${fmtNum(gap.distance, 2)} mm` });
+    else v?.setMeasure(a ? { points: [a.point], label: "•" } : null);
+    return () => v?.setMeasure(null);
+  }, [a, r, picks, gap, view]);
+  /** çapı değişecek yerler; zaten o çapta olanlar geçilir */
+  const spots: Place[] = r
+    ? [...picks.map((p) => p.round), r].filter((x) => isFull(x) && Math.abs(dia - x.radius * 2) > 0.004).map((x) => ({ point: x.at, normal: x.normal }))
+    : !first && oldDia
+      ? [{ point: oldDia.point, normal: oldDia.normal }, ...(oldDia.more ?? [])]
+      : [];
+  const canDia = !busy && spots.length > 0 && dia > 0.05;
+  const goDia = () => {
+    const [at, ...more] = spots;
+    if (at) void run({ op: "resizeRound", ...at, diameter: dia, ...(more.length && { more }) });
+  };
+  const canGap = !busy && !!gap && dist >= 0.01 && Math.abs(dist - gap.distance) > 0.004;
+  const goGap = () => a && b && void run({ op: "setDistance", a: { point: a.point, normal: a.normal }, b: { point: b.point, normal: b.normal }, distance: dist, moving });
+  const kinds = { solid: t.dimSolid, empty: t.dimEmpty, step: t.dimStep, axis: t.dimAxis };
+  return (
+    <>
+      {first === "none" && <span className="text-[12px] text-warn">{t.roundNone}</span>}
+      {r && <RoundValues r={r} />}
+      {r && !isFull(r) && <Hint>{t.roundPart}</Hint>}
+      {((r && isFull(r)) || (!first && oldDia)) && (
+        <>
+          <Field label={t.roundNew}>
+            <Num label={t.roundNew} value={dia} step={0.1} def={r ? +(r.radius * 2).toFixed(2) : undefined} onChange={(v) => setDia(Math.max(0, v))} onEnter={() => canDia && goDia()} />
+            <select aria-label={t.optScrewHole} className={SELECT} value={Object.keys(CLEARANCE).find((k) => CLEARANCE[k] === dia) ?? ""} onChange={(e) => setDia(CLEARANCE[e.target.value])}>
+              <option value="" disabled>
+                {t.optScrewHole}
+              </option>
+              {Object.keys(CLEARANCE).map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </Field>
+          <Picks n={r ? picks.length + 1 : 0} last={() => choose([...picks])} none={() => choose([])} />
+          <Apply disabled={!canDia} onClick={goDia} />
+        </>
+      )}
+      {a && !second && !picks.length && a.across.length > 1 && (
+        <Field label={t.dimWhich}>
+          <Seg value={side} options={[{ v: 0, label: t.dimSolid }, { v: 1, label: t.dimEmpty }]} onChange={setSide} />
+        </Field>
+      )}
+      {why && !(r && !isFull(r)) && <span className="text-[12px] text-warn">{why}</span>}
+      {gap && !picks.length && (
+        <>
+          <Value label={kinds[gap.kind]}>{`${fmtNum(gap.distance, 2)} mm`}</Value>
+          <Field label={t.dimNew}>
+            <Num label={t.dimNew} value={dist} step={0.5} def={+gap.distance.toFixed(2)} onChange={(v) => setDist(Math.max(0, v))} onEnter={() => canGap && goGap()} />
+          </Field>
+          <Field label={t.dimMove}>
+            <Seg value={moving} def="first" label={t.dimMove} options={[{ v: "first", label: t.dimFirst }, { v: "second", label: second ? t.dimSecond : t.dimAcross }, { v: "both", label: t.dimBoth }]} onChange={setMoving} />
+          </Field>
+          <Apply disabled={!canGap} onClick={goGap} />
+        </>
+      )}
+      {a && !picks.length && (!a.round || isFull(a.round)) && <SmallBtn onClick={() => setAdding(!adding)}>{adding ? t.dimCancel : t.dimPick}</SmallBtn>}
+      <Hint>{adding ? t.dimPicking : t.hintRound}</Hint>
     </>
   );
 }
@@ -780,7 +1039,7 @@ const Value = ({ label, children }: { label: string; children: ReactNode }) => (
   </Field>
 );
 
-function Measure({ stats, busy, run, view, target, names }: ToolProps) {
+function Measure({ stats, busy, run, view, target, names, open }: ToolProps) {
   const t = useT();
   /** iki nokta arasının olması gereken uzunluğu */
   const [real, setReal] = useState<number | null>(null);
@@ -788,11 +1047,35 @@ function Measure({ stats, busy, run, view, target, names }: ToolProps) {
   // model değişince noktalar geçersiz
   useEffect(() => setPts([]), [stats]);
   useEffect(() => {
-    view()?.setInteraction({ kind: "pick", snap: true, onPick: (h) => setPts((p) => (p.length === 1 ? [...p, h] : [h])) });
+    view()?.setInteraction({ kind: "pick", snap: true, centre: "near", onPick: (h) => setPts((p) => (p.length === 1 ? [...p, h] : [h])) });
     return () => view()?.setInteraction(null);
   }, [view]);
   const [a, b] = pts;
-  const wall = a && !b ? view()?.thickness(a) : null;
+  /** noktaların bulunduğu yuvarlak yerler; henüz bilinmiyorsa tanımsız */
+  const [found, setFound] = useState<(RoundInfo | null)[]>([]);
+  useEffect(() => {
+    let live = true;
+    setFound([]);
+    void Promise.all(pts.map((h) => roundAt(h.face, h.point.toArray()).catch(() => null))).then((x) => live && setFound(x));
+    return () => {
+      live = false;
+    };
+  }, [pts]);
+  const rounds = found.filter((r) => r !== null);
+  const round = a && !b ? rounds[0] : undefined;
+  /** iki deliğin eksenleri arası; eksenler paralel değilse anlamsız */
+  const apart = useMemo(() => {
+    if (!b || rounds.length !== 2) return null;
+    const [p, q] = rounds.map((r) => new THREE.Vector3(...r.axis));
+    if (Math.abs(p.dot(q)) < 0.9998) return null;
+    const d = new THREE.Vector3(...rounds[1].center).sub(new THREE.Vector3(...rounds[0].center));
+    const gap = d.addScaledVector(p, -d.dot(p)).length();
+    return gap > 0.005 ? gap : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, b]);
+  const wall = a && !b && !a.centre?.open ? view()?.thickness(a) : null;
+  /** ortasına tıklanan dikdörtgen */
+  const rect = a && !b && a.centre && a.centre.shape !== "round" ? a.centre.size : null;
   const dist = b && a.point.distanceTo(b.point);
   const mm = (x: number) => `${fmtNum(x, 2)} mm`;
   useEffect(() => setReal(null), [pts]);
@@ -803,9 +1086,10 @@ function Measure({ stats, busy, run, view, target, names }: ToolProps) {
   const scale = () => run({ op: "scale", x: factor, y: factor, z: factor });
   useEffect(() => {
     const v = view();
-    v?.setMeasure(a ? { points: pts.map((h) => h.point.toArray()), label: dist !== undefined ? mm(dist) : wall ? `${t.measWall}: ${mm(wall)}` : "•" } : null);
+    v?.setMeasure(a ? { points: pts.map((h) => h.point.toArray()), rounds, label: dist !== undefined ? mm(dist) : round ? `Ø ${mm(round.radius * 2)}` : wall ? `${t.measWall}: ${mm(wall)}` : "•" } : null);
     return () => v?.setMeasure(null);
-  }, [pts, view, dist, wall, t, a]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pts, view, dist, wall, t, a, found]);
   return (
     <>
       {dist !== undefined && (
@@ -816,6 +1100,7 @@ function Measure({ stats, busy, run, view, target, names }: ToolProps) {
               <span className={AXIS_COLORS[i]}>{fmtNum(Math.abs(b.point.getComponent(i) - a.point.getComponent(i)), 2)}</span>
             </Value>
           ))}
+          {apart !== null && <Value label={t.roundAxes}>{mm(apart)}</Value>}
           <Value label={t.measAngle}>{fmtNum((a.normal.angleTo(b.normal) * 180) / Math.PI, 1)}°</Value>
           <div data-keep className="flex w-full flex-col gap-2 border-t border-line pt-2.5">
             <Field label={t.measReal}>
@@ -824,9 +1109,20 @@ function Measure({ stats, busy, run, view, target, names }: ToolProps) {
             <Hint>{off ? t.measOther : target === null && names.length > 1 ? t.measAll : t.measScaleTip}</Hint>
           </div>
           <Apply disabled={!canScale} onClick={scale} />
+          <SmallBtn
+            onClick={() => {
+              handed = b;
+              open("resizeRound", a);
+            }}
+          >
+            {t.dimOnly}
+          </SmallBtn>
         </>
       )}
-      {wall != null && <Value label={t.measWall}>{mm(wall)}</Value>}
+      {rect && <Value label={t.measRect}>{`${fmtNum(rect[0], 2)} × ${fmtNum(rect[1], 2)} mm`}</Value>}
+      {round && <RoundValues r={round} />}
+      {round && isFull(round) && <SmallBtn onClick={() => open("resizeRound", a)}>{t.roundChange}</SmallBtn>}
+      {wall != null && !round && <Value label={t.measWall}>{mm(wall)}</Value>}
       {a && <SmallBtn onClick={() => setPts([])}>{t.measClear}</SmallBtn>}
       <Hint>{t.hintMeasure}</Hint>
     </>
@@ -1141,6 +1437,10 @@ function Options({ id, ...p }: ToolProps & { id: string }) {
       return <PushPull key={p.toolHit?.face} {...p} />;
     case "drill":
       return <Drill {...p} />;
+    case "resizeRound":
+      return <ResizeRound {...p} />;
+    case "printCheck":
+      return <PrintCheck {...p} />;
     case "duplicate":
       return <Duplicate {...p} />;
     case "hollow":

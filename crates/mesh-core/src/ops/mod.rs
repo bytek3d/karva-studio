@@ -1,5 +1,6 @@
 //! Ağ düzenleme işlemleri. Her işlem `&mut Mesh` alır, renkleri korur.
 
+pub mod centre;
 pub mod arrange;
 pub mod boolean;
 pub(crate) mod cap;
@@ -12,6 +13,7 @@ pub mod connect;
 pub mod cut;
 pub mod decimate;
 pub mod deform;
+pub mod dims;
 pub mod heal;
 pub mod hollow;
 pub mod imprint;
@@ -24,6 +26,7 @@ pub mod remesh;
 pub mod repair;
 pub mod rests;
 pub mod scan;
+pub mod round;
 pub mod sculpt;
 pub mod shapes;
 pub mod sides;

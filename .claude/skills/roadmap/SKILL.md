@@ -25,6 +25,12 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Açık kenar çizgileri ve katman kaydırıcısı (2026-12-23) betikle denendi; kullanıcı kendi eliyle denemeli.
 - [ ] Asistanda Claude: kullanıcı "Giriş yap" ile girdikten sonra gerçek yanıtla denenecek.
 
+- [ ] Ölçü değiştirme (kalınlık, yuva, yükseklik, delik yeri; 2026-12-23) betikle denendi: bazı ölçüler "burada verilemiyor" ile reddedilir (gerçek üç modelde 62 denemenin 5'i). Eğik ve kavisli yüzeyler arası ölçü değişmez.
+- [ ] STEP: 94 gerçek dosyanın 93'ü kapalı açılıyor; kalan biri açık ağ içeriyor. Çok parçalı iki büyük montajda bazı gövdeler açık kalıyor (birinde 93 gövdenin 11'i: onu 1 mikronluk yazı katmanı, biri 6 açık kenarlı gerçek parça; öbürü açık yüzeyli).
+- [ ] Çap değiştirme, çap ölçme ve "Baskıya hazır mı?" (2026-12-23) betikle denendi; kullanıcının kendi parçasıyla denenmedi.
+- [ ] Fare düzeni Bambu Studio ile yan yana denenemedi (bilgisayar kullanımdaydı): sol döndürür, orta/sağ kaydırır, tekerlek yakınlaştırır, model sürüklenince taşınır. Tekerlek yönü/hızı ve boşluktan sürükleme karşılaştırılmalı.
+- [ ] Yapımcının bilgisayarında küçük resim kaydı eski "3D Craftora 0.1.2"yi ve olmayan bir DLL'i gösteriyor; Karva Studio kurulunca düzeldiği görülmeli.
+
 ## 2. Bilinen küçük sorunlar
 - [ ] Fırça küre biçimli: ince levhada yarıçap kalınlıktan büyükse arka yüz de boyanır.
 
@@ -45,12 +51,11 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Quick Look önizleme ve küçük resim eklentisi. Apple, app extension'ları (QLPreviewProvider / QLThumbnailProvider) Swift/ObjC kabuğu ile istiyor. "Yalnız Rust" kuralı nedeniyle önce kullanıcıya sor: ince Swift kabuğu + Rust `render.rs`'i çağıran staticlib.
 
 ## 5. İlk herkese açık sürüm öncesi
-- [ ] README'ye ekran görüntüleri (önizleme, düzenleme, Gezgin paneli).
 - [ ] Sürüm 0.1.0 → 1.0.0 kararı, CHANGELOG.
 - [ ] Depoyu herkese aç (kullanıcı yapar).
 
 ## 6. Sonraki sürümler (kullanıcı kararı, 2026-12-22: 0.2.2'den sonra, başlamadan önce haber ver)
-- [ ] **Baskıya hazır mı?** Tek düğmeyle açık kenar, ince duvar, çıkıntı, tablaya sığma ve kopuk parça denetimi; her satırda "Düzelt" ya da "Göster". Ayrıntı ve öteki öneriler: `gelecek` skill'i.
+(Boş: seçilen maddeler 2026-12-23 (8) ile bitti.)
 
 ## Fikirler (sorulmadan yapma)
 Yeni özellik önerileri ve sırası `gelecek` skill'inde; seçilen madde buraya taşınır.
@@ -84,3 +89,11 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-23 (5): Yumuşat, Keskinleştir, Sadeleştir, Üçgenleri incelt, Yeniden ör, İnce duvar için fırça seçeneği; dil seçimi ve hata metinlerinin İngilizcesi; İngilizce README + `README.tr.md`, ekran görüntüleri. Bilinen sınır: tamamen kopmuş uç (el, parmak) çevreden geri gelmez, simetri ya da çizim gerekir.
 - 2026-12-23 (6): açılış penceresi, amaca göre otomatik yönlendirme, baskı desteği (ağaç/direk/duvar, arayüz katmanı), dişli delik. Bilinen: iç içe gövdeli karışık modelde (`cup.3mf`) destek yer yer modele ~0,5 mm girer, bazı dar yerlere inemez (panelde kırmızı); gerçek baskıyla denenmedi.
 - 2026-12-23 (7): işlem yüzdesi ve bekleme yazısı, büyük modelde donma giderildi (parçalı aktarım, hızlı duruş hesabı), kaba ilk görünüm, Bambu benzeri destek ayarları (ayrı üst/alt arayüz ve boşluk, boya/engelle, ayrı model), orijinale/varsayılana dön, WebView menüsü kapalı.
+- 2026-12-23 (8): tek deliğin/milin çapını değiştirme, Ölç aracında çap, "Baskıya hazır mı?", yeni yön küpü, Bambu Studio fare düzeni, Enter ile işlenen sayı kutuları, README'de Gezgin önizlemesi. Bilinen: Benchy'nin Ø10 bacasını ve benzeri dar yerleri küçültmek "Bu çap buraya sığmıyor" ile reddedilebilir; keskin kenarı olmayan yuvarlak yer değiştirilemez. 0.4.0 ile çıktı.
+- 2026-12-23 (9): STEP okuma baştan elden geçti (açık kenarlar, metre birimi, eksik yüzler, çok delikli düzlem, ayrı gövdeler, gömülü ağ), tek yerin ölçüsünü değiştirme düz yüzeylere ve delik yerine genişledi. 0.4.0 ile çıktı.
+- 2026-12-23 (10): ajana yeni komutlar (delikleri bulma, çap, ölçü, delik taşıma, ölçme, baskı denetimi, yüzeyden birleştirme, çizim, bağlantılı kesme); her aracın ajan karşılığını test denetler. Hazır yanıtla denendi, gerçek ajanla denenmedi. Yuvarlak yer tanıma STEP'ten gelen çapraz üçgenli silindirde doğru çapı veriyor. 0.4.0 ile çıktı.
+- 2026-12-23 (11): Keşfet sekmesi (diskteki modeller, süzgeç, hariç tutma, gizleme, önbellek), yer seçen araçlarda ortak merkez bulma, var olan deliğe vida dişi, özel vida çapı, önce doldurma, model başına göster/gizle, silme onayı; hepsinin ajan komutu. Bilinen: "Önce doldur" yalnız yuvarlak delikte; merkez taramalarda bulunmayabilir. 0.4.0 ile çıktı.
+- 2026-12-23 (12): Keşfet'te içerik özetiyle tekilleştirme ve konum listesi, fareyle döndürme, onaylı silme (çöp kutusu), canlı izleme (Windows) ve yedek tarama aralığı; ajan: `copies`, `revealFile`, `deleteFile`. USB sürücüde izlenmeme ve çöp kutusu olmayan sürücüde silme gerçek donanımla denenmedi. 0.4.0 ile çıktı.
+- 2026-12-23 (13): Keşfet'te konumlar yeniden eskiye + oluşturma tarihi, Slicer'da aç, Bilgi penceresi; hareketli Hakkında penceresi, Tekirdağ/Türkiye. Keşfet'ten gerçek slicer açılışı denenmedi. 0.4.0 ile çıktı.
+- 2026-12-23 (14): birden çok yer birlikte: delik del (dişli, doldurmalı dahil), çap değiştirme, yüzey it/çek, delik kapatma, parça/yazı/çizim ekleme; ajan `spots`/`holes`. 0.4.0 ile çıktı.
+- 2026-12-23: 0.4.0 (Windows ve Linux): (8)–(14) arasındaki bütün işler. Uygulama içi güncelleme 0.3.1 → 0.4.0 ile gerçek kurulumda denenebilir.

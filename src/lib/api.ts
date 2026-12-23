@@ -183,6 +183,31 @@ export interface IntegrationSettings {
 export const integrationStatus = () => invoke<IntegrationStatus>("integration_status");
 export const integrationSet = (settings: IntegrationSettings) => invoke<IntegrationStatus>("integration_set", { settings });
 
+/** Keşfet'in bulduğu dosya; zamanlar milisaniye, bilinmiyorsa 0 */
+export interface Found {
+  path: string;
+  size: number;
+  modified: number;
+  created: number;
+  accessed: number;
+  /** içeriği yalnız bulutta: küçük resmi yok */
+  cloud: boolean;
+  /** içerik özeti; yalnız aynı boyda başka dosya varsa gelir */
+  hash?: string;
+}
+export const exploreScan = (exclude: string[], extra: string[], live: boolean) => invoke<void>("explore_scan", { exclude, extra, live });
+export const exploreStop = () => invoke<void>("explore_stop");
+export const exploreClear = () => invoke<void>("explore_clear");
+export const exploreList = (gen: number, from: number) => invoke<{ gen: number; items: Found[]; total: number; running: boolean; dirs: number; compare: [number, number]; live: string[]; finished: number }>("explore_list", { gen, from });
+/** Üçgen sayısı (u32), X/Y/Z ölçüsü (f32) ve PNG */
+export const exploreThumb = (path: string) => invoke<ArrayBuffer>("explore_thumb", { path });
+/** Modelin verilen bakıştan RGBA resmi (`size`×`size`); çizilemezse boş */
+export const exploreTurn = (path: string, v: { yaw: number; pitch: number; zoom: number; pan: [number, number] }, size: number) => invoke<ArrayBuffer>("explore_turn", { path, ...v, size });
+export const exploreTurnDone = () => invoke<void>("explore_turn_done");
+/** Çöp kutusuna taşır; sormak çağıranın işi */
+export const exploreDelete = (path: string) => invoke<void>("explore_delete", { path });
+export const exploreReveal = (path: string) => invoke<void>("explore_reveal", { path });
+
 export interface Slicer {
   id: string;
   name: string;
@@ -201,10 +226,12 @@ export interface PcInfo {
 
 /** Donanım bilgisi; `measure` işlemci hızını da ölçer (~1 sn) */
 export const pcInfo = (measure: boolean) => invoke<PcInfo>("pc_info", { measure });
+export const openPage = (page: "app" | "maker" | "license") => invoke<void>("open_page", { page });
 export const slicerList = () => invoke<{ slicers: Slicer[]; preferred: string | null }>("slicer_list");
 export const slicerSet = (id: string) => invoke<void>("slicer_set", { id });
 export const slicerOpen = (id: string, path: string) => invoke<void>("slicer_open", { id, path });
-export const sendToSlicer = (id?: string) => invoke<{ slicer: string; path: string; exported: boolean }>("send_to_slicer", { id: id ?? null });
+/** `path` verilirse açık model yerine o dosya gider */
+export const sendToSlicer = (id?: string, path?: string) => invoke<{ slicer: string; path: string; exported: boolean }>("send_to_slicer", { id: id ?? null, path: path ?? null });
 
 /** Kurulu yapay zekâ ajanları (bkz. src-tauri/src/assistant.rs) */
 export interface Agent {
@@ -348,13 +375,17 @@ export type EditOp =
   | { op: "sharpen"; amount: number }
   | { op: "decimate"; ratio: number }
   | { op: "cut"; normal: Vec3; offset: number; keep: "below" | "above" | "both"; connectors?: Connectors }
-  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number; /** dişli delik: `diameter` vidanın ölçüsü */ thread?: { pitch: number; gap: number } }
+  | { op: "drill"; point: Vec3; normal: Vec3; diameter: number; depth: number; sides: number; /** dişli delik: `diameter` vidanın ölçüsü */ thread?: { pitch: number; gap: number }; /** `point` var olan deliğin merkezidir, önce doldurulur */ fill?: boolean; /** aynı ölçüde öteki delikler */ more?: { point: Vec3; normal: Vec3; fill?: boolean }[] }
+  /** `point`, `normal`: yuvarlak yerin yüzeyinde bir nokta (bkz. `roundAt`) */
+  | { op: "resizeRound"; point: Vec3; normal: Vec3; diameter: number; more?: Place[] }
+  /** Yalnız `moving` olan yer kayar (bkz. mesh-core ops/dims.rs) */
+  | { op: "setDistance"; a: Place; b: Place; distance: number; moving: DimMoving }
   | { op: "duplicate"; count: number }
   | { op: "boolean"; kind: "union" | "subtract" | "intersect"; a: number; b: number | null; keep?: boolean }
   | { op: "removeObject" | "splitObject" | "mergeObjects" | "arrange" }
   | SplitPlate
   | { op: "hollow"; wall: number }
-  | { op: "pushPull"; face: number; distance: number }
+  | { op: "pushPull"; face: number; distance: number; more?: number[] }
   | ({ op: "clay" } & Grip)
   | { op: "sculpt"; points: Vec3[]; radius: number; strength: number; brush: SculptBrush }
   | { op: "fillColor"; color: Rgba }
@@ -364,7 +395,7 @@ export type EditOp =
   /** `ranges`: [ilk yüz, adet] çiftleri (bkz. topology.ts toRanges) */
   | { op: "region"; ranges: [number, number][]; action: RegionAction }
   | { op: "healAll"; angle: number }
-  | { op: "closeHole"; point: Vec3; flat: boolean }
+  | { op: "closeHole"; point: Vec3; flat: boolean; more?: Vec3[] }
   | { op: "remesh"; edge: number }
   | { op: "solidify"; detail: number; offset: number }
   | { op: "thicken"; min: number; soft: boolean }
@@ -424,6 +455,8 @@ export interface Part {
   place?: PartPlace;
   /** altındaki yüzeyin biçimini alır */
   wrap?: boolean;
+  /** aynı parçanın konacağı öteki yerler */
+  more?: { place: PartPlace; wrap: boolean }[];
 }
 
 export interface PartPlace {
@@ -509,7 +542,7 @@ export interface EditResult {
 
 /** `target`: seçili model; null ise hepsi */
 /** İşlemi belgeye dokunmadan hesaplar; ardından aynı `editMesh` hazır sonucu yerleştirir */
-export const previewEdit = (op: EditOp, target: number | null) => invoke<{ stats: MeshStats; report: EditResult["report"] }>("preview_edit", { op, target });
+export const previewEdit = (op: EditOp, target: number | null) => invoke<{ stats: MeshStats; report: EditResult["report"]; /** modellerin yüz sayıları */ parts: number[] }>("preview_edit", { op, target });
 export const dropPreview = () => invoke<void>("drop_preview");
 export const editMesh = (op: EditOp, target: number | null) => invoke<EditResult>("edit_mesh", { op, target });
 /** Katmanı açar/kapatır; null siler */
@@ -551,6 +584,61 @@ export interface Rest {
   dir: Vec3;
   point: Vec3;
 }
+/** Yuvarlak yer (bkz. mesh-core ops/round.rs) */
+export interface RoundInfo {
+  center: Vec3;
+  axis: Vec3;
+  radius: number;
+  length: number;
+  /** delik; değilse mil */
+  hole: boolean;
+  /** çevrenin var olan kısmı (derece); 360: tam */
+  arc: number;
+  at: Vec3;
+  normal: Vec3;
+}
+export const roundAt = (face: number, point: Vec3) => invoke<RoundInfo | null>("round_at", { face, point });
+/** Açıklığın (delik, cep ağzı) ya da düz yüzün merkezi */
+export interface Centre {
+  at: Vec3;
+  /** dışarı bakan yön */
+  normal: Vec3;
+  shape: "round" | "rect" | "other";
+  /** en ve boy; yuvarlakta ikisi de çap */
+  size: [number, number];
+  /** açıklık; değilse dolu yüz */
+  open: boolean;
+  /** açıklığın derinliği; altı boşsa null */
+  depth: number | null;
+  face: number;
+  outline: Vec3[];
+}
+/** (model sırası, merkez) */
+export const centreList = () => invoke<[number, Centre][]>("centre_list");
+/** Yüzeyde seçilen yer */
+export interface Place {
+  point: Vec3;
+  normal: Vec3;
+}
+export type DimMoving = "first" | "second" | "both";
+/** Tıklanan yer; düzse `across` karşısındaki paralel yüzeylerdir */
+export interface Picked extends Place {
+  round: RoundInfo | null;
+  across: Place[];
+}
+export interface Gap {
+  distance: number;
+  from: Vec3;
+  to: Vec3;
+  /** dolu: et kalınlığı; boş: yuva; basamak: aynı yöne bakanlar; eksen: delik/mil merkezinden */
+  kind: "solid" | "empty" | "step" | "axis";
+}
+/** Tam çevreli delik ve miller: [model sırası, yer] */
+export const roundList = (target: number | null) => invoke<[number, RoundInfo][]>("round_list", { target });
+export const dimAt = (face: number, point: Vec3) => invoke<Picked | null>("dim_at", { face, point });
+export const dimBetween = (a: Place, b: Place) => invoke<Gap>("dim_between", { a: { point: a.point, normal: a.normal }, b: { point: b.point, normal: b.normal } });
+/** Çapı değiştirilebilir: çevresi tam */
+export const isFull = (r: RoundInfo) => r.arc >= 359;
 export const orientPlan = (target: number | null) => invoke<[Goal, Pose][]>("orient_plan", { target });
 export const supportPreview = async (options: SupportOptions, target: number | null): Promise<SupportPreview> => {
   const b = await invoke<ArrayBuffer>("support_preview", { options, target });

@@ -2,6 +2,8 @@
 let locale = "tr-TR";
 export const setLocale = (lang: "tr" | "en") => void (locale = lang === "tr" ? "tr-TR" : "en-US");
 
+export const localeOf = () => locale;
+
 export function fmtNum(n: number, digits = 2): string {
   return n.toLocaleString(locale, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }

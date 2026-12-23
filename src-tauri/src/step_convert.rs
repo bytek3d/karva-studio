@@ -1,17 +1,17 @@
 //! STEP çevirisi ayrı işlemde koşar: truck bozuk dosyada panikleyebilir ve yayın derlemesinde panik programı kapatır.
-//! Bu exe `--step-convert girdi çıktı.stl` ile kendini çağırır; çıktı STL okunup ağa çevrilir.
+//! Bu exe `--step-convert girdi çıktı.stl` ile kendini çağırır; çıktı STL gövdelerine ayrılarak okunur.
 
 use mesh_core::Mesh;
 use std::path::Path;
 
 pub const CONVERT_ARG: &str = "--step-convert";
 
-/// İkinci değer: tam çevrilemeyen yüz sayısı
-pub fn load(path: &Path) -> Result<(Mesh, usize), String> {
+/// Dosyadaki gövdeler ve tam çevrilemeyen yüz sayısı
+pub fn load(path: &Path) -> Result<(Vec<Mesh>, usize), String> {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
     let tmp = std::env::temp_dir().join(format!("karva_step_{}_{}.stl", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let r = convert(path, &tmp).and_then(|bad| mesh_core::io::load(&tmp).map(|m| (m, bad)));
+    let r = convert(path, &tmp).and_then(|bad| mesh_core::step::read_bodies(&tmp).map(|m| (m, bad)));
     let _ = std::fs::remove_file(&tmp);
     r
 }

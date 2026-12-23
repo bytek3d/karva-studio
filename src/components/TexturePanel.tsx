@@ -1,3 +1,4 @@
+import { plain } from "../lib/plain";
 import { fmtInt } from "../lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
@@ -32,14 +33,6 @@ const presetThumb = (id: string) => {
   }
   return thumbs.get(id)!;
 };
-
-/** Arama için: küçük harf, Türkçe imler düz harfe */
-const plain = (s: string) =>
-  s
-    .toLocaleLowerCase("tr")
-    .replace(/ı/g, "i")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
 
 /** Katmanla saklanan panel durumu */
 interface Kept {

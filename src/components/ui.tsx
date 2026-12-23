@@ -9,6 +9,9 @@ export function Logo({ size = 28 }: { size?: number }) {
   return <img src={logo} width={size} height={size} alt="" draggable={false} />;
 }
 
+/** Yapımcının yeri */
+export const PLACE = "Tekirdağ/Türkiye";
+
 /** Yapımcının logosu; temaya göre koyu ya da açık hali görünür (index.css) */
 export function MakerLogo({ height = 26 }: { height?: number }) {
   return (

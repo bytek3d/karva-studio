@@ -233,6 +233,73 @@ impl Doc {
         mine.sort_unstable();
         out.extend(mine.into_iter().map(|s| (s, m)));
     }
+    /// Dosyaya gömülü üçgen ağlar (Onshape ağ modellerini böyle yazar), dosyanın kendi biriminde; her gövde ayrı
+    pub(crate) fn meshes(&self) -> Vec<Vec<[[f64; 3]; 3]>> {
+        const FACES: [&str; 4] = ["COMPLEX_TRIANGULATED_FACE", "COMPLEX_TRIANGULATED_SURFACE_SET", "TRIANGULATED_FACE", "TRIANGULATED_SURFACE_SET"];
+        let mut coords: HashMap<u64, Vec<Vec<f64>>> = HashMap::new();
+        let mut read = |id: u64| -> Option<Vec<[[f64; 3]; 3]>> {
+            let rec = self.0.get(&id)?.iter().find(|r| FACES.contains(&r.0.as_str()))?;
+            let a = split_args(&rec.1);
+            // yüzde `geometric_link` fazladan bir alandır
+            let k = if rec.0.ends_with("FACE") { 5 } else { 4 };
+            let c = *refs(a.get(1)?).first()?;
+            let pts = coords.entry(c).or_insert_with(|| self.args(c, "COORDINATES_LIST").and_then(|x| split_args(x).last().map(|l| rows(l))).unwrap_or_default());
+            let index: Vec<usize> = rows::<usize>(&format!("({})", a.get(k)?)).concat();
+            let at = |i: usize| -> Option<[f64; 3]> {
+                let i = if index.is_empty() { i } else { *index.get(i.checked_sub(1)?)? };
+                pts.get(i.checked_sub(1)?)?.as_slice().try_into().ok()
+            };
+            let mut out = Vec::new();
+            let mut add = |x: usize, y: usize, z: usize| {
+                if let (Some(x), Some(y), Some(z)) = (at(x), at(y), at(z)) {
+                    if x != y && y != z && x != z {
+                        out.push([x, y, z]);
+                    }
+                }
+            };
+            let first = rows::<usize>(a.get(k + 1)?);
+            if rec.0.starts_with("COMPLEX") {
+                for s in first {
+                    for (i, w) in s.windows(3).enumerate() {
+                        if i % 2 == 0 { add(w[0], w[1], w[2]) } else { add(w[1], w[0], w[2]) }
+                    }
+                }
+                for f in rows::<usize>(a.get(k + 2)?) {
+                    (2..f.len()).for_each(|i| add(f[0], f[i - 1], f[i]));
+                }
+            } else {
+                first.iter().filter(|t| t.len() == 3).for_each(|t| add(t[0], t[1], t[2]));
+            }
+            Some(out)
+        };
+        let mut ids: Vec<u64> = self.0.iter().filter(|(_, v)| v.iter().any(|r| FACES.contains(&r.0.as_str()))).map(|x| *x.0).collect();
+        ids.sort_unstable();
+        let mut shells: Vec<u64> = self.0.iter().filter(|(_, v)| v.iter().any(|r| r.0 == "TESSELLATED_SHELL" || r.0 == "TESSELLATED_SOLID")).map(|x| *x.0).collect();
+        shells.sort_unstable();
+        let mut used = HashSet::new();
+        let mut out = Vec::new();
+        for s in shells {
+            let mine: Vec<u64> = self.refs(s).into_iter().filter(|x| ids.binary_search(x).is_ok() && used.insert(*x)).collect();
+            out.push(mine.into_iter().filter_map(&mut read).flatten().collect());
+        }
+        out.extend(ids.into_iter().filter(|x| !used.contains(x)).filter_map(read));
+        out.retain(|t: &Vec<_>| !t.is_empty());
+        out
+    }
+    /// Kabuğun ait olduğu katı (boşluklu katının iç kabuğu dışıyla aynı gövdedir) ve kapalı olup olmadığı
+    pub(crate) fn solid_of(&self, shells: &HashSet<u64>) -> HashMap<u64, (u64, bool)> {
+        let mut out: HashMap<u64, (u64, bool)> = shells.iter().map(|&s| (s, (s, self.args(s, "CLOSED_SHELL").is_some()))).collect();
+        for (&id, v) in &self.0 {
+            if v.iter().any(|r| r.0.contains("BREP") && !r.0.ends_with("REPRESENTATION")) {
+                let mut mine = HashSet::new();
+                self.shells_of(id, 0, shells, &mut mine);
+                mine.into_iter().for_each(|s| {
+                    out.insert(s, (id, true));
+                });
+            }
+        }
+        out
+    }
     fn shells_of(&self, id: u64, depth: usize, shells: &HashSet<u64>, out: &mut HashSet<u64>) {
         if shells.contains(&id) {
             out.insert(id);
@@ -242,6 +309,140 @@ impl Doc {
             }
         }
     }
+}
+
+/// Metni truck'ın okuyabileceği hale getirir:
+/// - Bütün uzunluklar `k` ile çarpılır. truck sabit 1e-6 birim payla çalışır: metreyle yazılmış dosyada (Onshape) bu kaba
+///   kalır ve eğriler milimetrelerce kayar; mm'ye çevrilen dosyada kalmaz.
+/// - Ad metinleri boşaltılır, açıklamalar ve başlık atılır: içlerindeki özel işaretler okuyucuyu durdurabiliyor.
+/// - Boşluklar atılır, parçalı yazımın (`#1=(A() B())`) parçaları ada göre dizilir: truck yalnız o sırayı tanıyor.
+/// - Gömülü üçgen ağlar atılır; onları `Doc::meshes` okur.
+/// - Kendine değen simit, denklemi aynı olduğu için olağan simit olarak yazılır (truck türü tanımıyor).
+pub(crate) fn tidy(src: &str, k: f64) -> String {
+    let b = src.as_bytes();
+    let mut out = String::with_capacity(src.len() + src.len() / 4);
+    // (sayı adedi, parantez derinliği, bu yazımın çıktıdaki sayıları, simit mi)
+    let mut open: Option<(usize, i32, Vec<(usize, usize)>, bool)> = None;
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let end = |i: usize, f: &dyn Fn(u8) -> bool| (i..b.len()).find(|&x| !f(b[x])).unwrap_or(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\'' {
+            // metin içindeki '' art arda iki metin gibi geçer
+            while i < b.len() && b[i] == b'\'' {
+                i = src[i + 1..].find('\'').map_or(b.len(), |e| i + e + 2);
+            }
+            out.push_str("''");
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            i = src[i + 2..].find("*/").map_or(b.len(), |e| i + e + 4);
+        } else if c == b'#' {
+            let e = end(i + 1, &|x| x.is_ascii_digit());
+            out.push_str(&src[i..e]);
+            i = e;
+        } else if open.is_some() && (c.is_ascii_digit() || c == b'-' || c == b'+') {
+            let e = end(i + 1, &|x| x.is_ascii_digit() || matches!(x, b'.' | b'e' | b'E' | b'+' | b'-'));
+            if let Some(o) = &mut open {
+                o.2.push((out.len(), out.len() + e - i));
+            }
+            out.push_str(&src[i..e]);
+            i = e;
+        } else if word(c) {
+            let e = end(i, &word);
+            let name = &src[i..e];
+            let most = match name {
+                "CARTESIAN_POINT" => 3,
+                "VECTOR" | "CIRCLE" | "PARABOLA" | "CYLINDRICAL_SURFACE" | "CONICAL_SURFACE" | "SPHERICAL_SURFACE" | "OFFSET_SURFACE" => 1,
+                "ELLIPSE" | "HYPERBOLA" | "TOROIDAL_SURFACE" | "DEGENERATE_TOROIDAL_SURFACE" => 2,
+                _ => 0,
+            };
+            if open.is_none() && most > 0 {
+                open = Some((most, 0, Vec::new(), name.starts_with("DEG")));
+            }
+            out.push_str(name.trim_start_matches("DEGENERATE_"));
+            i = e;
+        } else {
+            i += src[i..].chars().next().map_or(1, char::len_utf8);
+            if !c.is_ascii() || c.is_ascii_whitespace() {
+                continue;
+            }
+            if let Some(o) = &mut open {
+                o.1 += (c == b'(') as i32 - (c == b')') as i32;
+                if c == b')' && o.1 <= 0 {
+                    let (most, _, nums, torus) = open.take().unwrap_or_default();
+                    // simidin son sözü (.T. / .F.) atılır
+                    if let Some(&(_, e)) = nums.get(1).filter(|_| torus) {
+                        out.truncate(e);
+                    }
+                    // iki sayılı nokta yüzeyin (u, v) düzlemindedir, uzunluk değildir
+                    if k != 1.0 && (most != 3 || nums.len() == 3) {
+                        for &(a, e) in nums.iter().take(most).rev() {
+                            if let Ok(x) = out[a..e].parse::<f64>() {
+                                out.replace_range(a..e, &format!("{:.12}", x * k));
+                            }
+                        }
+                    }
+                }
+            }
+            out.push(c as char);
+        }
+    }
+    let data = match (out.find("HEADER;"), out.find("DATA;")) {
+        (Some(a), Some(d)) if a < d => &out[d..],
+        _ => return out,
+    };
+    let mut text = String::with_capacity(data.len() + data.len() / 8);
+    text.push_str("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AP214'));\nENDSEC;\n");
+    for st in data.split_inclusive(';') {
+        let (id, body) = st.split_once('=').unwrap_or(("", st));
+        if ["TESSELLATED_", "COORDINATES_LIST(", "COMPLEX_TRIANGULATED_", "TRIANGULATED_"].iter().any(|x| body.starts_with(x)) {
+            continue;
+        }
+        match body.strip_prefix('(').and_then(|x| x.strip_suffix(");")) {
+            Some(parts) if !id.is_empty() => {
+                let mut parts = records(parts);
+                parts.sort_by(|a, b| a.0.cmp(&b.0));
+                text.push_str(id);
+                text.push_str("=(");
+                for (name, args) in parts {
+                    text.extend([name.as_str(), "(", args.as_str(), ")"]);
+                }
+                text.push_str(");\n");
+            }
+            _ => {
+                text.push_str(st);
+                text.push('\n');
+            }
+        }
+    }
+    text
+}
+
+/// En dıştaki virgüllerden böler
+fn split_args(s: &str) -> Vec<&str> {
+    let (mut v, mut depth, mut from) = (Vec::new(), 0, 0);
+    for (i, c) in s.bytes().enumerate() {
+        match c {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b',' if depth == 0 => {
+                v.push(&s[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    v.push(&s[from..]);
+    v
+}
+
+/// `((1,2,3),(4,5))` → satırlar
+fn rows<T: std::str::FromStr>(s: &str) -> Vec<Vec<T>> {
+    let s = s.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or("");
+    if s.is_empty() {
+        return Vec::new();
+    }
+    split_args(s).iter().map(|r| r.trim_matches(['(', ')']).split(',').filter_map(|x| x.parse().ok()).collect()).collect()
 }
 
 fn records(mut s: &str) -> Vec<(String, String)> {
@@ -268,6 +469,23 @@ fn refs(s: &str) -> Vec<u64> {
 mod tests {
     use super::*;
     use nalgebra::Point3 as P3;
+
+    #[test]
+    fn lengths_become_mm() {
+        let s = tidy("#1=CARTESIAN_POINT('CIRCLE(1.) it''s ş',(0.,3.E-3,-0.05));#2=CARTESIAN_POINT('',(1.,2.));#3=CIRCLE('',#4967,0.047); /* VECTOR('',#1,2.) */ #4=CONICAL_SURFACE('',#5,1.,0.78);#6=DIRECTION('',(0.,0.,1.));#7=DEGENERATE_TOROIDAL_SURFACE('',#5,1.,2.,.T.);", 1000.0);
+        assert_eq!(s, "#1=CARTESIAN_POINT('',(0.000000000000,3.000000000000,-50.000000000000));#2=CARTESIAN_POINT('',(1.,2.));#3=CIRCLE('',#4967,47.000000000000);#4=CONICAL_SURFACE('',#5,1000.000000000000,0.78);#6=DIRECTION('',(0.,0.,1.));#7=TOROIDAL_SURFACE('',#5,1000.000000000000,2000.000000000000);");
+        assert!(tidy("ISO-10303-21;HEADER;FILE_NAME('a;b');ENDSEC;DATA;#1=X();ENDSEC;", 1.0).ends_with("ENDSEC;\nDATA;\n#1=X();\nENDSEC;\n"));
+        assert!(tidy("HEADER;DATA;#1=( SURFACE()  B_SPLINE_SURFACE(3,(#2)) BOUNDED_SURFACE() );#3=TESSELLATED_SHELL('',(#4),$);", 1.0).ends_with("DATA;\n#1=(BOUNDED_SURFACE()B_SPLINE_SURFACE(3,(#2))SURFACE());\n"));
+    }
+
+    #[test]
+    fn embedded_mesh() {
+        let src = "DATA;#1=COORDINATES_LIST('',4,((0.,0.,0.),(1.,0.,0.),(0.,1.,0.),(0.,0.,1.)));#2=COMPLEX_TRIANGULATED_FACE('',#1,4,((0.,0.,1.)),$,(),((1,3,2,4)),((3,1,4)));#3=TESSELLATED_SHELL('',(#2),$);#4=TRIANGULATED_SURFACE_SET('',#1,3,(),(2,3,4),((1,2,3)));";
+        let m = Doc::parse(src).meshes();
+        assert_eq!(m.iter().map(Vec::len).collect::<Vec<_>>(), [3, 1]);
+        assert_eq!(m[0][1], [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]);
+        assert_eq!(m[1][0], [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]);
+    }
 
     /// Montaj, birim ve ad içindeki özel işaretler
     #[test]

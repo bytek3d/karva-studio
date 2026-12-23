@@ -7,6 +7,7 @@ Ayrıntı için kodu baştan okumak yerine önce ilgili skill'i yükle:
 - `build-test`: derleme, test, çalıştırma
 - `mesh-core`: geometri çekirdeği, yeni biçim/işlem ekleme
 - `frontend`: arayüz, komut köprüsü, tema, TR/EN
+- `ajan`: bağlı yapay zekâ ajanının komutları; **her geliştirmede uygulanır**
 - `platform`: platform ayrımı, dosya yöneticisi önizlemesi
 - `roadmap`: yapılacaklar, bilinen sorunlar, sıradaki aşama (bir iş bitince güncelle)
 - `gelecek`: eklenebilecek özellikler, öncelik ve kabul ölçütleri (yeni araç tasarlarken bak)
@@ -15,7 +16,7 @@ Ad: görünen ad "Karva Studio" (2026-12-22, önce "3D Craftora"); kayıt defter
 
 Yapımcısı ve sahibi: **ByTEK** (logo `assets/bytek-*.png`).
 
-Kurallar: cevaplar kısa ve Türkçe. Dış paket eklemeden önce sor. Bir şey değiştiğinde ilgili skill'i de güncelle.
+Kurallar: cevaplar kısa ve Türkçe. Her geliştirmenin ajan komutu ve entegrasyonu da yapılır (`ajan` skill'i). Yer seçen her araç (delik, parça, yazı, çizim, ölçüm…) deliğin, cebin ve yüzün **merkezine oturur** (`centre`, `frontend` skill'i). Silen her düğme önce onay sorar (`useSure`). Dış paket eklemeden önce sor. Bir şey değiştiğinde ilgili skill'i de güncelle.
 
 ## Aşamalar
 1. İskelet + görüntüleyici + okuma/yazma (bitti, 2026-12-20)

@@ -7,7 +7,7 @@ import { findDefects, isCloud, RIM_WALL, type MendWay, type MeshStats, type Repa
 import { resumedOp } from "../lib/memo";
 import type { Hit } from "../lib/scene";
 import { toRanges } from "../lib/topology";
-import { Apply, Check, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, Slider, SmallBtn, useBrushKeys, useLatest, type Rim, RimChoice } from "./controls";
+import { Apply, Check, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Picks, Seg, Slider, SmallBtn, useBrushKeys, useLatest, type Rim, RimChoice } from "./controls";
 import { Waiting } from "./Waiting";
 import { useArea } from "./AreaBrush";
 import { fmtInt } from "../lib/format";
@@ -190,7 +190,7 @@ export function Heal({ stats, busy, run, view }: ToolProps) {
       if (!topo) return new Set([h.face]);
       return auto ? topo.defect(h.face, h.point, radius) : topo.blob(h.face, h.point, radius);
     };
-    // sol tuş fırçadır, modeli döndürmez; sağ tuş döndürür
+    // sol tuş fırçadır, modelin üstünde döndürmez; boşluktan sürüklemek döndürür
     v.setInteraction({
       kind: "paint",
       once: true,
@@ -292,14 +292,26 @@ export function Defects({ stats, busy, run, view }: ToolProps) {
 }
 
 /** Açık kenarları gösterir, tıklanan deliği kapatır */
-export function CloseHole({ stats, busy, run, view }: ToolProps) {
+export function CloseHole({ stats, busy, run, view, stale }: ToolProps) {
   const t = useT();
   const [flat, setFlat] = useState(false);
   const [count, setCount] = useState(0);
+  /** birlikte kapanacak delikler, tıklama sırasıyla */
+  const [picks, setPicks] = useState<Vec3[]>([]);
+  const go = ([point, ...more]: Vec3[]) => point && void run({ op: "closeHole", point, flat, ...(more.length && { more }) });
+  const change = (l: Vec3[]) => {
+    setPicks(l);
+    if (l.length) go(l);
+    else stale?.();
+  };
   const latest = useLatest((p: Vec3) => {
-    if (!busy) run({ op: "closeHole", point: p, flat });
+    const at = String(p);
+    if (!busy) change(picks.some((x) => String(x) === at) ? picks.filter((x) => String(x) !== at) : [...picks, p]);
   });
-  useEffect(() => setCount(view()?.showHoles(true) ?? 0), [stats, view]);
+  useEffect(() => {
+    setPicks([]);
+    setCount(view()?.showHoles(true) ?? 0);
+  }, [stats, view]);
   useEffect(() => {
     const v = view();
     v?.setInteraction({ kind: "hole", onPick: (p) => latest.current(p) });
@@ -320,6 +332,8 @@ export function CloseHole({ stats, busy, run, view }: ToolProps) {
         onChange={(v) => setFlat(v === 1)}
       />
       <div className="text-[12.5px] font-medium">{count ? fmt(t.holeCount, { n: count }) : t.holeNone}</div>
+      <Picks n={picks.length} last={() => change(picks.slice(0, -1))} none={() => change([])} />
+      {picks.length > 0 && <Apply disabled={busy} onClick={() => go(picks)} />}
       <SmallBtn disabled={busy || !count} onClick={() => run({ op: "fillHoles", rim: false })}>
         {t.toolFillHoles}
       </SmallBtn>

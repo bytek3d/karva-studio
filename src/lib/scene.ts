@@ -3,11 +3,12 @@ import { cornerFrame, Outline } from "./outline";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { wrapTables, type WrapTables } from "./wrap";
-import type { Dab, MeshBuffers, PartPlace, PatternMap, Rest, RoundArea, SupportPreview } from "./api";
+import type { Centre, Dab, MeshBuffers, PartPlace, PatternMap, Rest, RoundArea, RoundInfo, SupportPreview } from "./api";
 import { selectLimit } from "./limits";
 import { openEdgeLines } from "./openEdges";
 import { RotateGizmo } from "./rotateGizmo";
 import { CLAY_GLSL, clayAxis, clayFaces, clayGeometry, type ClayKind, type Grip } from "./clay";
+import { centreUnder, type CentreMode } from "./centre";
 import { castRay, cornerColors, creased, smoothNormals } from "./prep";
 import { CREASE_LIMIT } from "./prepare";
 import { Topology, type HoleLoop } from "./topology";
@@ -45,13 +46,15 @@ export interface Hit {
   normal: THREE.Vector3;
   /** köşe ya da kenara yapıştıysa fare altındaki asıl nokta */
   raw?: THREE.Vector3;
+  /** deliğin, cebin ya da yüzün ortasına oturduysa */
+  centre?: Centre;
 }
 
 export type Vec3 = [number, number, number];
 
 /** Düzenleme etkileşimi: yüz seçme ya da fırçayla boyama */
 export type Interaction =
-  | { kind: "pick"; /** fare altındaki düz yüzeyi vurgula */ highlight?: boolean; /** düz yüzey yerine bu açıya (°) kadar kenarlarla sınırlı alanı vurgula */ edge?: number; /** fare altında bu yarıçapta halka göster */ ring?: number; /** köşe ve keskin kenarlara yapış */ snap?: boolean; /** fare altında vurgulanacak yüzler (düz yüzey yerine) */ area?: (h: Hit) => Set<number>; /** fare gezinirken yüzeydeki yer; model dışında null */ onHover?: (h: Hit | null) => void; onPick: (h: Hit, e: PointerEvent) => void }
+  | { kind: "pick"; /** fare altındaki düz yüzeyi vurgula */ highlight?: boolean; /** düz yüzey yerine bu açıya (°) kadar kenarlarla sınırlı alanı vurgula */ edge?: number; /** fare altında bu yarıçapta halka göster */ ring?: number; /** köşe ve keskin kenarlara yapış */ snap?: boolean; /** deliğin, cebin, yüzün ortasına otur */ centre?: CentreMode; /** fare altında vurgulanacak yüzler (düz yüzey yerine) */ area?: (h: Hit) => Set<number>; /** fare gezinirken yüzeydeki yer; model dışında null */ onHover?: (h: Hit | null) => void; onPick: (h: Hit, e: PointerEvent) => void }
   | { kind: "paint"; /** fare altında vurgulanacak yüzler */ area?: (h: Hit) => Set<number>; /** ilk noktadan sürükle (şekillendirmede tut) */ grab?: boolean; /** bırakınca önizleme hemen silinir (seçim fırçası) */ once?: boolean; radius: number; color: [number, number, number]; /** `faces`: her noktanın yüzü */ onStroke: (pts: Vec3[], faces: number[], e: PointerEvent) => void }
   | { kind: "hole"; onPick: (p: Vec3) => void }
   /** tablaya oturacak yüzeyi seçme */
@@ -296,13 +299,15 @@ void main() {
 export interface MeasureView {
   points: Vec3[];
   label: string;
+  /** yuvarlak yerlerin iki ucuna çember, ortasına çap çizgisi */
+  rounds?: RoundInfo[];
 }
 
 /** Ayarlardaki sınırdan çok üçgende yüzey vurgusu yalnız tek üçgeni gösterir (komşuluk tablosu bellek ister) */
 const overLimit = (b: MeshBuffers) => b.indices.length / 3 > selectLimit() * 1e6;
 
 /** Taraf → dışa bakan yön, karşıdan bakınca sağ ve yukarı */
-const SIDE_AXES: Record<Exclude<ViewName, "iso">, [Vec3, Vec3, Vec3]> = {
+export const SIDE_AXES: Record<Exclude<ViewName, "iso">, [Vec3, Vec3, Vec3]> = {
   front: [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
   back: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]],
   left: [[-1, 0, 0], [0, -1, 0], [0, 0, 1]],
@@ -329,6 +334,9 @@ const SELECT_COLOR = { dark: 0xffffff, light: 0x1f2226 };
 const MAX_STROKE = 256;
 /** Destek fırçasının modelde gösterilen izleri (en çok; fazlasında en yeniler) */
 const MAX_DABS = 256;
+
+/** Bambu Studio düzeni; setInteraction çağrılmadan da (önizlemede, araç seçilmemişken) geçerli olmalı */
+const MOUSE_MAP = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
 
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
@@ -366,7 +374,7 @@ export class SceneView {
   /** taşıma aracında model gövdesinden sürükleme */
   /** döndürme halkaları (taşıma ve ölçek `tc` ile) */
   private turner = new RotateGizmo();
-  private bodyDrag: { plane: THREE.Plane; start: THREE.Vector3 } | null = null;
+  private bodyDrag: { plane: THREE.Plane; start: THREE.Vector3; /** araçsız sürükleme: fare bu noktadan belirgin uzaklaşınca başlar */ from?: { x: number; y: number } } | null = null;
   private cut: { group: THREE.Group; plane: THREE.Object3D; spec: CutPlane } | null = null;
   private cutMove: TransformControls;
   /** kesme düzleminin eğim halkaları: kendi normali çevresinde dönmek anlamsız, Z yok */
@@ -388,6 +396,8 @@ export class SceneView {
   private frameOf: SceneObject | null = null;
   /** modele tıklanınca (boşluğa tıklanınca null) */
   onSelect: ((i: number | null) => void) | null = null;
+  /** Araç yokken model sürüklenerek taşındı (Bambu Studio gibi); null: sürükleme bakışı döndürür */
+  onDrag: ((v: Vec3) => Promise<boolean>) | null = null;
   /** seçili model sürüklenirken yalnız onun köşeleri gölgelendiricide taşınır */
   private bigUniforms = { uBig: { value: Array.from({ length: MAX_BIG }, () => new THREE.Vector2()) }, uBigCount: { value: 0 } };
   private partUniforms = { uPart: { value: new THREE.Matrix4() }, uPartRange: { value: new THREE.Vector2(0, 0) } };
@@ -488,6 +498,7 @@ export class SceneView {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.controls.screenSpacePanning = true;
+    this.controls.mouseButtons = { ...MOUSE_MAP };
     this.controls.addEventListener("change", () => (this.dirty = true));
 
     // ışıklar: gökyüzü + kamerayla dönen ana ışık + arka dolgu
@@ -568,10 +579,22 @@ export class SceneView {
     });
     el.addEventListener("pointercancel", () => this.cancelDrag());
     el.addEventListener("contextmenu", (e) => e.preventDefault());
+    // Bambu Studio'daki gibi Ctrl + tekerlek fırça boyunu değiştirir ([ ] tuşlarıyla aynı yol)
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        if (!e.ctrlKey || (this.interaction?.kind !== "paint" && this.interaction?.kind !== "clay")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: e.deltaY < 0 ? "]" : "[" }));
+      },
+      { capture: true, passive: false }
+    );
     el.addEventListener("pointerleave", () => {
       this.brush.visible = false;
       this.hoverEvent = this.snapEvent = null;
       const i = this.interaction;
+      this.showCentre(null);
       if ((i?.kind === "pick" || (i?.kind === "paint" && i.area)) && !this.pull) {
         this.setHighlight(null);
         if (i.kind === "pick") i.onHover?.(null);
@@ -589,12 +612,14 @@ export class SceneView {
         const e = this.hoverEvent;
         this.hoverEvent = null;
         const i = this.interaction;
-        const h = i?.kind === "hole" || i?.kind === "rest" ? null : this.hit(e);
+        const h = i?.kind === "hole" || i?.kind === "rest" ? null : this.pickAt(e);
+        if (i?.kind === "pick" && i.centre) this.showCentre(this.relief?.visible ? null : (h?.centre ?? null));
         if (i?.kind === "rest") this.hoverRest(this.restAt(e));
         // önizleme dururken vurgu özgün yüzeye göre olurdu: sonucun üstünde yanlış yer boyanır
         if (this.relief?.visible && i?.kind !== "hole") this.setHighlight(null);
         else if (i?.kind === "hole") this.hoverHole(this.holeAt(e));
         else if (i?.kind === "pick" && i.onHover) i.onHover(h);
+        else if (i?.kind === "pick" && i.centre && !i.highlight && !i.area) this.setHighlight(null);
         else if (h && (i?.kind === "pick" || i?.kind === "paint") && i.area) this.showFaces(i.area(h));
         else this.setHighlight(h?.face ?? null, i?.kind === "pick" ? i.edge : undefined);
       }
@@ -607,7 +632,9 @@ export class SceneView {
       if (this.snapEvent) {
         const e = this.snapEvent;
         this.snapEvent = null;
-        this.showSnap(this.hitSnap(e));
+        const h = this.pickAt(e);
+        this.showSnap(h);
+        this.showCentre(h?.centre ?? null);
       }
       if (this.controls.update() || this.dirty) {
         // önizlemede ve parça sürüklenirken çizgiler eski yerde kalırdı
@@ -668,7 +695,7 @@ export class SceneView {
       this.openLines = null;
     }
     const nb = this.opts.openEdges && this.buffers?.indices.length ? this.topology()?.nb : null;
-    if (nb) this.openLines = openEdgeLines(this.buffers!, nb);
+    if (nb) this.openLines = openEdgeLines(this.buffers!, nb, this.skipped());
     if (this.openLines) this.scene.add(this.openLines);
     this.clipLines();
     this.dirty = true;
@@ -720,7 +747,125 @@ export class SceneView {
     this.selected = selected;
   }
 
+  private hiddenSet = new Set<number>();
+  /** Ekranda gizlenen modeller; çizilmez ve tıklanmaz */
+  setHidden(list: number[], redraw = true) {
+    this.hiddenSet = new Set(list);
+    if (!redraw || !this.model) return;
+    if (this.cloud) this.build();
+    this.showParts();
+    this.drawOpenEdges();
+    this.dirty = true;
+  }
+  /** gizli modellerin yüzleri: [ilk, son) */
+  private skipped(): [number, number][] {
+    return [...this.hiddenSet].filter((i) => i < this.objects.length).map((i) => this.faceRange(i));
+  }
+  /** önizlemedeki modellerin yüz sayıları */
+  private reliefParts: number[] | null = null;
+  private showParts() {
+    const show = (mesh: THREE.Mesh | null, faces: number[]) => {
+      if (!mesh) return;
+      const geo = mesh.geometry;
+      geo.clearGroups();
+      const some = faces.some((_, i) => this.hiddenSet.has(i));
+      mesh.material = some ? [this.material] : this.material;
+      if (!some) return;
+      let at = 0;
+      faces.forEach((n, i) => {
+        if (n && !this.hiddenSet.has(i)) geo.addGroup(at * 3, n * 3, 0);
+        at += n;
+      });
+    };
+    show(this.model, this.objects.map((o) => o.faces));
+    // önizlemede model sayısı değiştiyse hangisinin gizli olduğu bilinmez
+    show(this.relief, this.reliefParts?.length === this.objects.length ? this.reliefParts : []);
+  }
+
+  private centres: Centre[] = [];
+  private centresOf: MeshBuffers | null = null;
+  private centresReady: Promise<unknown> = Promise.resolve();
+  /** merkez listesini getirir: (model sırası, merkez) */
+  loadCentres: (() => Promise<[number, Centre][]>) | null = null;
+  private wantCentres() {
+    const b = this.buffers;
+    if (!b?.indices.length || this.centresOf === b || !this.loadCentres) return;
+    this.centresOf = b;
+    this.centres = [];
+    this.centresReady = this.loadCentres()
+      .then((l) => {
+        if (this.buffers === b) this.centres = l.map(([, c]) => c);
+      })
+      .catch(() => {});
+  }
+  /** Ekranın bu yerinden görünen açıklığın ortası */
+  async centreAt(x: number, y: number): Promise<Hit | null> {
+    this.wantCentres();
+    await this.centresReady;
+    const e = { clientX: x, clientY: y } as PointerEvent;
+    const h = this.centreHit(e, this.hit(e), "in");
+    return h?.centre?.open ? h : null;
+  }
+  private centreHit(e: PointerEvent, h: Hit | null, mode: CentreMode): Hit | null {
+    if (!this.centres.length || this.centresOf !== this.buffers) return null;
+    this.aim(e);
+    const { origin, direction } = this.raycaster.ray;
+    const el = this.renderer.domElement;
+    const box = el.getBoundingClientRect();
+    const px = (p: ArrayLike<number>) => {
+      const v = new THREE.Vector3(p[0], p[1], p[2]).project(this.camera);
+      return Math.hypot(((v.x + 1) / 2) * box.width - (e.clientX - box.left), ((1 - v.y) / 2) * box.height - (e.clientY - box.top));
+    };
+    const skip = this.skipped();
+    const list = skip.length || this.cutting ? this.centres.filter((c) => !skip.some(([a, b]) => c.face >= a && c.face < b) && !(this.cutting && this.clip.distanceToPoint(new THREE.Vector3(...c.at)) < 0)) : this.centres;
+    const c = centreUnder(list, origin.toArray(), direction.toArray(), h ? (h.raw ?? h.point).distanceTo(origin) : Infinity, px, mode, this.radius * 1e-4 + 0.02);
+    if (!c) return null;
+    // yapışılan köşe daha yakınsa o kalır
+    if (h?.raw && px(h.point.toArray()) < px(c.at)) return null;
+    return { face: c.face, point: new THREE.Vector3(...c.at), normal: new THREE.Vector3(...c.normal), centre: c };
+  }
+  /** Yer seçen araçta fare altındaki yer: önce merkez, yoksa yüzey */
+  private pickAt(e: PointerEvent): Hit | null {
+    const i = this.interaction;
+    const h = i?.kind === "pick" && i.snap ? this.hitSnap(e) : this.hit(e);
+    return (i?.kind === "pick" && i.centre && this.centreHit(e, h, i.centre)) || h;
+  }
+  private centreMark: THREE.Group | null = null;
+  private marked: Centre | null = null;
+  /** Oturulan merkezin çevresi ve artısı */
+  private showCentre(c: Centre | null) {
+    if (this.marked === c) return;
+    this.marked = c;
+    this.dirty = true;
+    if (this.centreMark) {
+      this.scene.remove(this.centreMark);
+      for (const o of this.centreMark.children as THREE.Line[]) {
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      }
+      this.centreMark = null;
+    }
+    if (!c) return;
+    const mat = () => new THREE.LineBasicMaterial({ color: 0x1fa463, depthTest: false, transparent: true });
+    const at = new THREE.Vector3(...c.at);
+    const x = new THREE.Vector3(...c.outline[0]).sub(at).normalize();
+    const y = new THREE.Vector3(...c.normal).cross(x);
+    const arm = Math.min(...c.size) * 0.18;
+    const cross = [x, y].flatMap((d) => [at.clone().addScaledVector(d, -arm), at.clone().addScaledVector(d, arm)]);
+    this.centreMark = new THREE.Group().add(
+      new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(c.outline.map((p) => new THREE.Vector3(...p))), mat()),
+      new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cross), mat())
+    );
+    for (const o of this.centreMark.children) o.renderOrder = 11;
+    this.scene.add(this.centreMark);
+  }
+
   /** Seçimi değiştirir; null: hepsi */
+  /** seçili model; null: hepsi */
+  chosen() {
+    return this.selected;
+  }
+
   setSelected(i: number | null) {
     if (this.selected === i) return;
     this.selected = i;
@@ -762,6 +907,8 @@ export class SceneView {
     this.clearClay();
     this.build();
     this.buildPlate();
+    this.showCentre(null);
+    if (this.interaction?.kind === "pick" && this.interaction.centre) this.wantCentres();
     if (refit) this.setView("iso");
   }
 
@@ -780,7 +927,9 @@ export class SceneView {
 
   /** Uygulanmamış işlemin sonucu: modelin yerinde görünür, seçim ve fare özgün modelde kalır */
   private relief: THREE.Mesh | null = null;
-  setRelief(b: MeshBuffers | null) {
+  setRelief(b: MeshBuffers | null, parts: number[] | null = null) {
+    this.reliefParts = parts;
+    this.showCentre(null);
     // önizlemede parça yer değiştirir: seçilen yuvarlaklar havada kalmasın
     this.rounds.visible = !b;
     if (this.relief) {
@@ -791,6 +940,7 @@ export class SceneView {
     if (b) {
       this.relief = new THREE.Mesh(this.geometry(b), this.material);
       this.scene.add(this.relief);
+      this.showParts();
     }
     this.frameRelief(this.relief);
     this.showRelief(!!b);
@@ -847,6 +997,7 @@ export class SceneView {
     this.material.needsUpdate = true;
     this.model = new THREE.Mesh(geo, this.material);
     this.scene.add(this.model);
+    this.showParts();
     this.buildCloud();
     if (this.cutting) this.markFlipped();
 
@@ -905,8 +1056,8 @@ export class SceneView {
     let [at, n, area] = [0, 0, 0];
     const ids: number[][] = [];
     const box = new THREE.Box3();
-    for (const o of this.objects) {
-      if (!o.faces) {
+    for (const [i, o] of this.objects.entries()) {
+      if (!o.faces && !this.hiddenSet.has(i)) {
         ids.push([at, o.vertices]);
         n += o.vertices;
         const [x, y, z] = [0, 1, 2].map((k) => o.max[k] - o.min[k]);
@@ -1078,6 +1229,20 @@ export class SceneView {
     step();
   }
 
+  /** Yön küpünün okları: yanlara 90°, yukarı aşağı 45° adım; hazır yönlere oturur */
+  turnBy(side: number, up: number) {
+    const d = this.camera.position.clone().sub(this.controls.target);
+    const [q, e] = [Math.PI / 2, Math.PI / 4];
+    let az = Math.atan2(d.y, d.x);
+    let el = Math.asin(THREE.MathUtils.clamp(d.z / (d.length() || 1), -1, 1));
+    if (side) az += side * q;
+    // tam adımda değilse önce sıradaki adıma
+    if (up) el = THREE.MathUtils.clamp((up > 0 ? Math.floor(el / e + 0.02) + 1 : Math.ceil(el / e - 0.02) - 1) * e, -q, q);
+    // tepede de yatay yön korunsun
+    el = THREE.MathUtils.clamp(el, -q + 2e-3, q - 2e-3);
+    this.lookFrom(new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)));
+  }
+
   /** Bakış noktası çevresinde döndürür (radyan; küpten sürükleme) */
   orbit(dx: number, dy: number) {
     cancelAnimationFrame(this.turn);
@@ -1102,10 +1267,13 @@ export class SceneView {
     this.clearStroke();
     this.hoverEvent = this.snapEvent = null;
     this.setHighlight(null);
-    // boyarken sol tuş döndürmez; sağ tuş döndürür
-    this.controls.mouseButtons = i?.kind === "paint" || i?.kind === "draw"
-      ? { LEFT: -1 as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
-      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: i?.kind === "clay" ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
+    this.showCentre(null);
+    if (i?.kind === "pick" && i.centre) this.wantCentres();
+    // Bambu Studio düzeni: sol döndürür, orta ve sağ kaydırır, tekerlek yakınlaştırır. Fırça modelin üstünde boyar,
+    // boşluktan sürükleyince döndürür. Çizim boşlukta da çizdiği için döndürme sağ tuştadır
+    this.controls.mouseButtons = i?.kind === "draw"
+      ? { LEFT: -1 as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+      : { ...MOUSE_MAP };
     this.brush.visible = this.grabLine.visible = false;
     this.renderer.domElement.style.cursor = i ? "crosshair" : "";
     this.dirty = true;
@@ -1193,7 +1361,7 @@ export class SceneView {
   /** Işının ilk kestiği üçgen (iki yüzü de) */
   private cast(ray: THREE.Ray): Hit | null {
     const { positions: P, indices: I, bvh } = this.buffers!;
-    const x = castRay(P, I, bvh ?? null, ray.origin.toArray(), ray.direction.toArray());
+    const x = castRay(P, I, bvh ?? null, ray.origin.toArray(), ray.direction.toArray(), this.skipped());
     if (!x) return null;
     const at = (k: number) => new THREE.Vector3().fromArray(P, I[x.face * 3 + k] * 3);
     const n = new THREE.Triangle(at(0), at(1), at(2)).getNormal(new THREE.Vector3());
@@ -1277,8 +1445,8 @@ export class SceneView {
     if (h) {
       this.brush.position.copy(h.point);
       this.brush.quaternion.copy(this.camera.quaternion);
-      this.brush.scale.setScalar(this.pixel(h.point) * (h.raw ? 8 : 5));
-      (this.brush.material as THREE.MeshBasicMaterial).color.set(h.raw ? 0x1fa463 : 0xffffff);
+      this.brush.scale.setScalar(this.pixel(h.point) * (h.raw || h.centre ? 8 : 5));
+      (this.brush.material as THREE.MeshBasicMaterial).color.set(h.raw || h.centre ? 0x1fa463 : 0xffffff);
     }
     this.dirty = true;
   }
@@ -1326,12 +1494,28 @@ export class SceneView {
         line.renderOrder = 11;
         group.add(line);
       }
+      for (const r of m.rounds ?? []) {
+        const axis = new THREE.Vector3(...r.axis);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+        const c = new THREE.Vector3(...r.center);
+        const draw = (pts: THREE.Vector3[]) => {
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1fa463, depthTest: false, transparent: true }));
+          line.renderOrder = 11;
+          group.add(line);
+        };
+        const on = (a: number, h: number) => new THREE.Vector3(Math.cos(a) * r.radius, Math.sin(a) * r.radius, h).applyQuaternion(q).add(c);
+        for (const h of [-0.5, 0.5]) draw(Array.from({ length: 97 }, (_, i) => on((i * Math.PI) / 48, h * r.length)));
+        // çap çizgisi tıklanan noktadan geçer
+        const at = new THREE.Vector3(...r.at).sub(c).applyQuaternion(q.clone().invert());
+        const a = Math.atan2(at.y, at.x);
+        draw([on(a, at.z), on(a + Math.PI, at.z)]);
+      }
       this.scene.add(group);
       const label = document.createElement("div");
       label.className = "glass pointer-events-none absolute top-0 left-0 rounded px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap text-fg tabular-nums";
       label.textContent = m.label;
       this.host.appendChild(label);
-      this.measure = { group, label, mid: pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length) };
+      this.measure = { group, label, mid: m.rounds?.length === 1 && pts.length === 1 ? new THREE.Vector3(...m.rounds[0].center) : pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length) };
     }
     this.dirty = true;
   }
@@ -1512,6 +1696,18 @@ export class SceneView {
     }
     const i = this.interaction;
     if (e.button !== 0) return;
+    if (this.onDrag && !i && !this.gizmo && !this.cut && !this.pull && !this.part && !this.relief && !this.cutting) {
+      const h = this.hit(e);
+      if (h) {
+        this.select(this.objectAt(h.face));
+        const drop = this.onDrag;
+        this.gizmo = { kind: "move", onChange: () => {}, onCommit: drop };
+        this.bodyDrag = { plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -h.point.z), start: h.point, from: { x: e.clientX, y: e.clientY } };
+        this.controls.enabled = false;
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     if (this.part && !this.partMove.axis && this.ghost.visible) {
       this.aim(e);
       const g = this.raycaster.intersectObject(this.ghost, false)[0];
@@ -1539,6 +1735,7 @@ export class SceneView {
       const h = this.hit(e);
       if (!h) return;
       this.clearStroke();
+      this.controls.enabled = false;
       this.stroke = [[h.point.x, h.point.y, h.point.z]];
       this.strokeFaces = [h.face];
       this.paintLocal(h.point, i.radius, i.color);
@@ -1607,6 +1804,9 @@ export class SceneView {
       }
     }
     if (this.bodyDrag) {
+      const f = this.bodyDrag.from;
+      if (f && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 5) return;
+      this.bodyDrag.from = undefined;
       this.aim(e);
       const p = this.raycaster.ray.intersectPlane(this.bodyDrag.plane, new THREE.Vector3());
       if (p) {
@@ -1622,7 +1822,7 @@ export class SceneView {
       return;
     }
     const i = this.interaction;
-    if (((i?.kind === "pick" && (i.highlight || i.area || i.onHover)) || i?.kind === "hole" || i?.kind === "rest" || (i?.kind === "paint" && i.area)) && e.buttons === 0 && !this.pull) this.hoverEvent = e;
+    if (((i?.kind === "pick" && (i.highlight || i.area || i.onHover || i.centre)) || i?.kind === "hole" || i?.kind === "rest" || (i?.kind === "paint" && i.area)) && e.buttons === 0 && !this.pull) this.hoverEvent = e;
     if (i?.kind === "pick" && i.snap) {
       if (e.buttons === 0) this.snapEvent = e;
       return;
@@ -1644,7 +1844,7 @@ export class SceneView {
     }
     const ring = i?.kind === "paint" ? { radius: i.radius, color: i.color } : i?.kind === "clay" ? { radius: i.radius, color: [31, 164, 99] } : i?.kind === "pick" && i.ring ? { radius: i.ring, color: [31, 164, 99] } : null;
     if (!i || !ring) return;
-    const h = this.hit(e);
+    const h = i.kind === "pick" ? this.pickAt(e) : this.hit(e);
     this.brush.visible = !!h;
     if (h) {
       this.brush.position.copy(h.point).addScaledVector(h.normal, ring.radius * 0.02);
@@ -1722,7 +1922,13 @@ export class SceneView {
     if (e.button === 0 && this.bodyDrag) {
       this.bodyDrag = null;
       this.controls.enabled = true;
-      this.commitGizmo();
+      const g = this.gizmo;
+      const done = this.commitGizmo();
+      // araçsız sürükleme: tutamaç yalnız sürükleme boyunca vardı
+      if (g && g.onCommit === this.onDrag)
+        void done.finally(() => {
+          if (this.gizmo === g) this.setGizmo(null);
+        });
       return;
     }
     if (this.conn && e.button === 0) {
@@ -1763,13 +1969,14 @@ export class SceneView {
       return;
     }
     if (i.kind === "paint" && this.stroke) {
+      this.controls.enabled = true;
       const pts = this.stroke;
       this.stroke = null;
       this.grabLine.visible = false;
       if (!i.grab || pts.length > 1) i.onStroke(pts, this.strokeFaces, e);
       if (i.once || (i.grab && pts.length < 2)) this.clearStroke();
     } else if (i.kind === "pick" && moved < 5 && !this.pullMove.axis && !this.partMove.axis) {
-      const h = i.snap ? this.hitSnap(e) : this.hit(e);
+      const h = this.pickAt(e);
       if (h) i.onPick(h, e);
     } else if (i.kind === "rest" && moved < 5) {
       const k = this.restAt(e);
@@ -2085,8 +2292,15 @@ export class SceneView {
       this.controls.enabled = true;
     }
     if (this.cutTurn.dragging) this.endCutTurn();
+    if (this.stroke) {
+      this.stroke = null;
+      this.controls.enabled = true;
+      this.grabLine.visible = false;
+      this.clearStroke();
+    }
     if (!this.bodyDrag && !this.turner.dragging) return;
     this.controls.enabled = true;
+    if (this.gizmo && this.gizmo.onCommit === this.onDrag) this.gizmo = null;
     this.placeGizmo();
   }
 
@@ -2312,6 +2526,61 @@ export class SceneView {
     return [from, from + this.objects[i].faces];
   }
 
+  /** Her modelin en büyük parçasından kopuk parçalar; kapalı boşluklar sayılmaz. Dönen: parça sayısı ve yüzleri */
+  looseFaces(target: number | null): { count: number; faces: Set<number> } {
+    const faces = new Set<number>();
+    let count = 0;
+    if (!this.buffers) return { count, faces };
+    const { positions: P, indices: I } = this.buffers;
+    const up = new Uint32Array(P.length / 3).map((_, i) => i);
+    const root = (i: number) => {
+      while (up[i] !== i) i = up[i] = up[up[i]];
+      return i;
+    };
+    const list = target !== null ? [target] : this.objects.length ? this.objects.map((_, i) => i) : [null];
+    for (const o of list) {
+      const [from, to] = this.faceRange(o);
+      for (let k = from * 3; k < to * 3; k += 3) {
+        const a = root(I[k]);
+        up[root(I[k + 1])] = a;
+        up[root(I[k + 2])] = a;
+      }
+      const parts = new Map<number, { volume: number; area: number }>();
+      for (let f = from; f < to; f++) {
+        const r = root(I[f * 3]);
+        let p = parts.get(r);
+        if (!p) parts.set(r, (p = { volume: 0, area: 0 }));
+        const [a, b, c] = [I[f * 3] * 3, I[f * 3 + 1] * 3, I[f * 3 + 2] * 3];
+        const [ux, uy, uz, vx, vy, vz] = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2], P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+        const [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+        p.area += Math.hypot(x, y, z) / 2;
+        p.volume += (P[a] * x + P[a + 1] * y + P[a + 2] * z) / 6;
+      }
+      if (parts.size < 2) continue;
+      const main = [...parts].reduce((x, y) => (y[1].area > x[1].area ? y : x));
+      // içteki boşluğun hacmi gövdeninkiyle ters işaretlidir
+      const loose = new Set([...parts].filter(([r, p]) => r !== main[0] && p.volume * main[1].volume >= 0).map(([r]) => r));
+      count += loose.size;
+      if (loose.size) for (let f = from; f < to; f++) if (loose.has(root(I[f * 3]))) faces.add(f);
+    }
+    return { count, faces };
+  }
+
+  /** Tablaya değen düz alan (mm²): modelin en alt düzlemindeki yüzler */
+  baseArea(target: number | null): number {
+    if (!this.buffers) return 0;
+    const { positions: P, indices: I } = this.buffers;
+    const [from, to] = this.faceRange(target);
+    let low = Infinity;
+    for (let k = from * 3; k < to * 3; k++) low = Math.min(low, P[I[k] * 3 + 2]);
+    let area = 0;
+    for (let f = from; f < to; f++) {
+      const [a, b, c] = [I[f * 3] * 3, I[f * 3 + 1] * 3, I[f * 3 + 2] * 3];
+      if (Math.max(P[a + 2], P[b + 2], P[c + 2]) < low + 0.05) area += Math.abs((P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[b + 1] - P[a + 1]) * (P[c] - P[a])) / 2;
+    }
+    return area;
+  }
+
   /** Yüzün ortası ve yönü, tıklanmış gibi */
   faceHit(face: number): Hit | null {
     const b = this.buffers;
@@ -2490,6 +2759,33 @@ export class SceneView {
   }
 
   /** Parçayı yerine koyar; null gizler */
+  /** Önizlenen parçanın üçgenleri (yerine konmamış; yüzeye oturan parçada yerinde) */
+  ghostTris(): Float32Array | null {
+    return this.ghost.visible ? ((this.ghost.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array) : null;
+  }
+
+  private pins = new THREE.Group();
+  /** Aynı parçanın seçilmiş öteki yerleri; `tris` ortak olabilir */
+  setPins(list: { tris: Float32Array; place: PartPlace }[], color = "#1fa463") {
+    for (const o of this.pins.children as THREE.Mesh[]) {
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
+    this.pins.clear();
+    this.scene.add(this.pins);
+    for (const { tris, place } of list) {
+      const o = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(tris, 3)), (this.ghost.material as THREE.MeshLambertMaterial).clone());
+      const [a, b, c] = place.rot;
+      (o.material as THREE.MeshLambertMaterial).color.set(color);
+      o.matrixAutoUpdate = false;
+      o.matrix.set(...a, place.base[0], ...b, place.base[1], ...c, place.base[2], 0, 0, 0, 1);
+      o.matrixWorldNeedsUpdate = true;
+      o.renderOrder = 2;
+      this.pins.add(o);
+    }
+    this.dirty = true;
+  }
+
   placeGhost(p: PartPlace | null, color: string) {
     if (p) {
       const [a, b, c] = p.rot;
@@ -2949,7 +3245,7 @@ export class SceneView {
   /** PNG ekran görüntüsü */
   snapshot(): string {
     // tutamaçlar ve vurgular görüntüye girmez
-    const extras = [...(this.cuts ? [this.cuts.group] : []), this.rests, this.tc.getHelper(), this.turner.group, this.cutMove.getHelper(), this.cutTurn.group, this.pullMove.getHelper(), this.partMove.getHelper(), this.highlight, this.picked, this.ghost, ...(this.supports ? [this.supports] : []), ...(this.pattern ? [this.pattern] : []), this.frame, this.brush, this.grabLine, ...(this.measure ? [this.measure.group] : []), ...(this.conn ? [this.conn.group] : []), ...(this.cut ? [this.cut.group] : [])];
+    const extras = [...(this.cuts ? [this.cuts.group] : []), this.rests, this.tc.getHelper(), this.turner.group, this.cutMove.getHelper(), this.cutTurn.group, this.pullMove.getHelper(), this.partMove.getHelper(), this.highlight, this.picked, this.ghost, this.pins, this.rounds, ...(this.supports ? [this.supports] : []), ...(this.pattern ? [this.pattern] : []), this.frame, this.brush, this.grabLine, ...(this.measure ? [this.measure.group] : []), ...(this.conn ? [this.conn.group] : []), ...(this.cut ? [this.cut.group] : [])];
     const vis = extras.map((o) => o.visible);
     extras.forEach((o) => (o.visible = false));
     this.renderer.render(this.scene, this.camera);

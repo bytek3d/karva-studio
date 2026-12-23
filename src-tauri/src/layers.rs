@@ -150,7 +150,8 @@ fn name(op: &EditOp) -> String {
 /// Tıklanan yüzler (birleşik ağ numarası)
 fn faces_of(op: &EditOp) -> Option<Vec<usize>> {
     match op {
-        EditOp::LayFlatFace { face } | EditOp::PushPull { face, .. } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => Some(vec![*face]),
+        EditOp::PushPull { face, more, .. } => Some(std::iter::once(*face).chain(more.iter().copied()).collect()),
+        EditOp::LayFlatFace { face } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => Some(vec![*face]),
         // eski projelerde birleştirmenin yüz kaydı yoktur; onlar önceki gibi numarayla uygulanır
         EditOp::FillRegion { faces, .. } | EditOp::JoinFaces { faces, .. } => Some(faces.clone()),
         _ => None,
@@ -224,7 +225,11 @@ impl Anchor {
         }
         let mut op = op.clone();
         match &mut op {
-            EditOp::LayFlatFace { face } | EditOp::PushPull { face, .. } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => *face = faces[0],
+            EditOp::PushPull { face, more, .. } => {
+                *face = faces[0];
+                *more = faces[1..].to_vec();
+            }
+            EditOp::LayFlatFace { face } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => *face = faces[0],
             EditOp::FillRegion { faces: f, .. } | EditOp::JoinFaces { faces: f, .. } => *f = faces,
             _ => {}
         }

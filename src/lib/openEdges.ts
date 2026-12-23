@@ -13,10 +13,10 @@ export function contrast(r: number, g: number, b: number): THREE.Color {
 }
 
 /** Karşısında yüz olmayan kenarlar kalın çizgiyle; arkada kalanlar soluk görünür. Açık kenar yoksa null */
-export function openEdgeLines(b: MeshBuffers, nb: ArrayLike<number>): THREE.Group | null {
+export function openEdgeLines(b: MeshBuffers, nb: ArrayLike<number>, /** çizilmeyen yüzler: [ilk, son) */ skip: [number, number][] = []): THREE.Group | null {
   const { positions: P, indices: I, colors: C } = b;
   const open: number[] = [];
-  for (let k = 0; k < I.length; k++) if (nb[k] < 0) open.push(k);
+  for (let k = 0; k < I.length; k++) if (nb[k] < 0 && !skip.some(([a, b]) => k >= a * 3 && k < b * 3)) open.push(k);
   if (!open.length) return null;
   const pos = new Float32Array(open.length * 6);
   const col = new Float32Array(open.length * 6);

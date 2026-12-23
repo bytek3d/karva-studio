@@ -1,7 +1,7 @@
 //! Tabladaki modeller. İşlem seçili modele, seçim yoksa hepsine uygulanır; yüz numaraları birleşik ağa göredir.
 
 use crate::edit::{self, EditOp, OpReport, PartMode, RegionAction};
-use mesh_core::ops::{append, arrange, boolean, join, cut::Keep, heal, orient, repair, support};
+use mesh_core::ops::{append, arrange, boolean, dims::Place, join, cut::Keep, heal, orient, repair, support};
 use mesh_core::stats::{self, MeshStats};
 use mesh_core::Mesh;
 use serde::Serialize;
@@ -115,6 +115,15 @@ pub fn locate(objs: &[Object], mut face: usize) -> Result<(usize, usize), String
         face -= o.mesh.faces.len();
     }
     Err("Geçersiz yüz".into())
+}
+
+/// Seçilen yerleri modellerine ayırır; sıra korunur
+fn by_object<S>(all: impl Iterator<Item = S>, of: impl Fn(&S) -> usize) -> std::collections::BTreeMap<usize, Vec<S>> {
+    let mut by = std::collections::BTreeMap::<usize, Vec<S>>::new();
+    for s in all {
+        by.entry(of(&s)).or_default().push(s);
+    }
+    by
 }
 
 /// Noktaya yüzeyi en yakın model
@@ -382,6 +391,13 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             }
             OpReport::default()
         }
+        EditOp::PushPull { face, distance, more } if !more.is_empty() => {
+            let all = std::iter::once(*face).chain(more.iter().copied()).map(|f| locate(objs, f)).collect::<Result<Vec<_>, _>>()?;
+            for (i, l) in by_object(all.into_iter(), |x| x.0) {
+                one(objs, i, &EditOp::PushPull { face: l[0].1, distance: *distance, more: l[1..].iter().map(|x| x.1).collect() })?;
+            }
+            OpReport::default()
+        }
         // yüze göre: tıklanan model
         EditOp::LayFlatFace { face } | EditOp::PushPull { face, .. } | EditOp::RemoveShell { face } | EditOp::KeepShell { face } | EditOp::FillShell { face, .. } => {
             let (i, local) = locate(objs, *face)?;
@@ -396,7 +412,45 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             one(objs, i, &op)?
         }
         // noktaya göre: altındaki model
-        EditOp::Drill { point, .. } | EditOp::CloseHole { point, .. } | EditOp::LayDir { point, .. } => {
+        EditOp::SetDistance { a, b, .. } => {
+            let i = nearest(objs, a.point);
+            if nearest(objs, b.point) != i {
+                return Err("İki yer de aynı modelde olmalı".into());
+            }
+            one(objs, i, op)?
+        }
+        // birden çok yerde: her yer altındaki modelde
+        EditOp::Drill { point, normal, fill, more, .. } if !more.is_empty() => {
+            let all = std::iter::once(edit::Spot { point: *point, normal: *normal, fill: *fill }).chain(more.iter().copied());
+            let mut sum = OpReport::default();
+            for (i, l) in by_object(all, |s| nearest(objs, s.point)) {
+                let mut op = op.clone();
+                if let EditOp::Drill { point, normal, fill, more, .. } = &mut op {
+                    (*point, *normal, *fill, *more) = (l[0].point, l[0].normal, l[0].fill, l[1..].to_vec());
+                }
+                sum.rebuilt = sum.rebuilt.or(one(objs, i, &op)?.rebuilt);
+            }
+            sum
+        }
+        EditOp::ResizeRound { point, normal, more, .. } if !more.is_empty() => {
+            let all = std::iter::once(Place { point: *point, normal: *normal }).chain(more.iter().copied());
+            let mut sum = OpReport::default();
+            for (i, l) in by_object(all, |s| nearest(objs, s.point)) {
+                let mut op = op.clone();
+                if let EditOp::ResizeRound { point, normal, more, .. } = &mut op {
+                    (*point, *normal, *more) = (l[0].point, l[0].normal, l[1..].to_vec());
+                }
+                sum.rebuilt = sum.rebuilt.or(one(objs, i, &op)?.rebuilt);
+            }
+            sum
+        }
+        EditOp::CloseHole { point, flat, more } if !more.is_empty() => {
+            for (i, l) in by_object(std::iter::once(*point).chain(more.iter().copied()), |p| nearest(objs, *p)) {
+                one(objs, i, &EditOp::CloseHole { point: l[0], flat: *flat, more: l[1..].to_vec() })?;
+            }
+            OpReport::default()
+        }
+        EditOp::Drill { point, .. } | EditOp::ResizeRound { point, .. } | EditOp::CloseHole { point, .. } | EditOp::LayDir { point, .. } => {
             let i = nearest(objs, *point);
             one(objs, i, op)?
         }
@@ -408,33 +462,43 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             let i = nearest(objs, points[0]);
             one(objs, i, op)?
         }
-        EditOp::AddShape(part) => {
-            let under = part.place.filter(|_| part.wrap).map(|p| nearest(objs, p.point));
+        EditOp::AddShape(all) => {
             let mut rebuilt = None;
-            let mut m = part.mesh(under.map(|i| &*objs[i].mesh))?;
-            if part.mode == PartMode::New {
-                // yazıda üst üste binen harfler tek gövde olsun
-                if part.shape.is_none() {
-                    if let Ok((f, 1.., _)) = boolean::fuse_any(&m) {
-                        m = f;
+            let mut first = all.clone();
+            let more = std::mem::take(&mut first.more);
+            let rest: Vec<_> = more.iter().map(|s| edit::Part { place: Some(s.place), wrap: s.wrap, ..first.clone() }).collect();
+            // tek parçada ilerlemeyi işlemin kendisi bildirir
+            let bar = (!rest.is_empty()).then(mesh_core::cancel::Meter::new);
+            for (k, part) in std::iter::once(&first).chain(&rest).enumerate() {
+                if let Some(b) = &bar {
+                    b.at(k as f32 / (rest.len() + 1) as f32);
+                }
+                let under = part.place.filter(|_| part.wrap).map(|p| nearest(objs, p.point));
+                let mut m = part.mesh(under.map(|i| &*objs[i].mesh))?;
+                if part.mode == PartMode::New {
+                    // yazıda üst üste binen harfler tek gövde olsun
+                    if part.shape.is_none() {
+                        if let Ok((f, 1.., _)) = boolean::fuse_any(&m) {
+                            m = f;
+                        }
                     }
+                    let name = &part.name;
+                    let new = Object::new(if objs.iter().any(|o| o.name == *name) { copy_name(objs, name) } else { name.clone() }, m);
+                    match part.place {
+                        Some(_) => objs.push(new),
+                        None => add(objs, vec![new]),
+                    }
+                    select = Some(objs.len() - 1);
+                } else {
+                    let i = nearest(objs, part.place.ok_or("Önce modelde bir yere tıklayın")?.point);
+                    let kind = if part.mode == PartMode::Add { boolean::Kind::Union } else { boolean::Kind::Subtract };
+                    let (m, h) = boolean::boolean_any(&objs[i].mesh, &m, kind)?;
+                    rebuilt = rebuilt.or(h);
+                    if m.faces.is_empty() {
+                        return Err("İşlem sonunda model boş kaldı".into());
+                    }
+                    objs[i].set(m);
                 }
-                let name = &part.name;
-                let new = Object::new(if objs.iter().any(|o| o.name == *name) { copy_name(objs, name) } else { name.clone() }, m);
-                match part.place {
-                    Some(_) => objs.push(new),
-                    None => add(objs, vec![new]),
-                }
-                select = Some(objs.len() - 1);
-            } else {
-                let i = nearest(objs, part.place.ok_or("Önce modelde bir yere tıklayın")?.point);
-                let kind = if part.mode == PartMode::Add { boolean::Kind::Union } else { boolean::Kind::Subtract };
-                let (m, h) = boolean::boolean_any(&objs[i].mesh, &m, kind)?;
-                rebuilt = h;
-                if m.faces.is_empty() {
-                    return Err("İşlem sonunda model boş kaldı".into());
-                }
-                objs[i].set(m);
             }
             OpReport { rebuilt, ..Default::default() }
         }
@@ -625,6 +689,7 @@ mod tests {
             color: None,
             wrap: false,
             drawing: false,
+            more: vec![],
             place: at.map(|p| edit::PartPlace { point: p, rot: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], base: p, turn: None }),
         }
     }
@@ -692,6 +757,20 @@ mod tests {
         let plate = edit::Part { shape: Some(mesh_core::ops::shapes::Shape::Box), size: [20., 8., 2.], wrap: true, place: Some(edit::PartPlace { point: [0., 0., 40.], base: [0., 0., 39.], ..part.place.unwrap() }), ..part.clone() };
         apply(&mut b, &EditOp::AddShape(plate), None).unwrap();
         assert!(b[0].stats.watertight && (b[0].stats.volume - full - 160.).abs() < 20., "{}", b[0].stats.volume - full);
+        // aynı parça iki yere birden: ikisi de eklenir
+        let mut b = vec![cube(40.0, 0.0)];
+        let mut two = part.clone();
+        let spot = |x: f32| edit::PartPlace { point: [x, 20., 40.], base: [x, 20., 40.], rot: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], turn: None };
+        (two.mode, two.wrap, two.place, two.more) = (PartMode::Add, false, Some(spot(10.0)), vec![edit::PartSpot { place: spot(30.0), wrap: false }]);
+        let bare = b[0].stats.volume;
+        apply(&mut b, &EditOp::AddShape(edit::Part { more: vec![], ..two.clone() }), None).unwrap();
+        let one = b[0].stats.volume - bare;
+        let mut b = vec![cube(40.0, 0.0)];
+        apply(&mut b, &EditOp::AddShape(two.clone()), None).unwrap();
+        assert!(one > 0.0 && (b[0].stats.volume - bare - 2.0 * one).abs() < one * 0.02);
+        two.mode = PartMode::New;
+        apply(&mut b, &EditOp::AddShape(two), None).unwrap();
+        assert_eq!(b.len(), 3);
         part.place = None;
         assert!(apply(&mut o, &EditOp::AddShape(part), None).is_err());
     }
@@ -813,6 +892,24 @@ mod tests {
         apply(&mut o, &op(&d), Some(0)).unwrap();
         let after = vols(&o);
         assert!((0..6).all(|i| (before[i] == after[i]) == (i != 3)));
+        // tek işlemde iki modele üç delik; biri olmazsa hiçbiri açılmaz
+        let (a, c) = (o[1].stats.aabb, o[3].stats.aabb);
+        let at = |b: mesh_core::mesh::Aabb, dx: f32| format!(r#""point":[{},{},{}],"normal":[0,0,1]"#, b.center()[0] + dx, b.center()[1], b.max[2]);
+        let many = |last: String| format!(r#"{{"op":"drill",{},"diameter":2,"depth":0,"sides":0,"more":[{{{}}},{{{last}}}]}}"#, at(c, 5.0), at(a, 3.0));
+        let before = vols(&o);
+        let mut w = o.clone();
+        apply(&mut w, &op(&many(at(c, -5.0))), None).unwrap();
+        let lost: Vec<i64> = before.iter().zip(vols(&w)).map(|(a, b)| a - b).collect();
+        assert!(lost[1] > 0 && lost[3] > lost[1] && lost.iter().filter(|&&x| x != 0).count() == 2, "{lost:?}");
+        assert!(w.iter().all(|o| o.stats.open_edges == 0));
+        let e = apply(&mut o.clone(), &op(&many(r#""point":[0,0,900],"normal":[0,0,1]"#.into())), None).unwrap_err();
+        assert!(e.starts_with("Seçilen yer (0.0, 0.0, 900.0): "), "{e}");
+        // iki modelin üst yüzü birlikte çekilir
+        let mut w = o.clone();
+        let top = |i: usize| o[..i].iter().map(|o| o.mesh.faces.len()).sum::<usize>() + (0..o[i].mesh.faces.len()).find(|&f| o[i].mesh.face_normal(f)[2] > 0.9).unwrap();
+        apply(&mut w, &op(&format!(r#"{{"op":"pushPull","face":{},"distance":1,"more":[{}]}}"#, top(1), top(0))), None).unwrap();
+        let grown: Vec<bool> = before.iter().zip(vols(&w)).map(|(a, b)| b > *a).collect();
+        assert_eq!(grown, [true, true, false, false, false, false]);
         apply(&mut o, &op(r#"{"op":"mergeObjects"}"#), None).unwrap();
         assert_eq!((o.len(), o[0].stats.shells), (1, 6));
         apply(&mut o, &op(r#"{"op":"splitObject"}"#), None).unwrap();
@@ -834,7 +931,7 @@ mod tests {
                 for mode in [PartMode::Add, PartMode::Cut, PartMode::New] {
                     let rot = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
                     let place = edit::PartPlace { point, rot, base: [point[0], point[1] + 1.0, point[2]], turn: None };
-                    let part = edit::Part { shape: None, drawing: false, glyphs: glyphs.clone(), size: [0.0, 0.0, 2.0], sides: 0, name: "yazı".into(), mode, color: None, place: Some(place), wrap };
+                    let part = edit::Part { shape: None, drawing: false, glyphs: glyphs.clone(), size: [0.0, 0.0, 2.0], sides: 0, name: "yazı".into(), mode, color: None, place: Some(place), wrap, more: vec![] };
                     let mut objs = vec![Object::new("m".into(), base.clone())];
                     let t = std::time::Instant::now();
                     let mut r = apply(&mut objs, &EditOp::AddShape(part), None).map(|_| ());

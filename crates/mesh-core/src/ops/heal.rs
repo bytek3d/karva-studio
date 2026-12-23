@@ -533,6 +533,11 @@ pub fn close_hole(m: &mut Mesh, p: [f32; 3], flat: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Verilen çizgileri düz kapakla kapatır; çizgi yeni yüzlerin yönünde dolaşır
+pub(crate) fn close_loops(m: &mut Mesh, loops: Vec<Vec<u32>>) {
+    fill(m, loops, true);
+}
+
 fn fill(m: &mut Mesh, lps: Vec<Vec<u32>>, flat: bool) {
     let vf = VertFaces::new(m.vertices.len(), &m.faces);
     let made: Vec<(Patch, Rgba)> = lps

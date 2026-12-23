@@ -4,6 +4,8 @@ mod assistant;
 mod crash;
 mod document;
 mod edit;
+mod explore;
+mod explore_watch;
 mod fonts;
 mod objects;
 mod pc;
@@ -39,6 +41,16 @@ fn release_url(tag: &str) -> Result<String, String> {
 #[tauri::command]
 fn open_release(tag: String) -> Result<(), String> {
     shell_open(&release_url(&tag)?)
+}
+
+/// Hakkında penceresindeki bağlantılar; adres arayüzden alınmaz
+#[tauri::command]
+fn open_page(page: String) -> Result<(), String> {
+    shell_open(match page.as_str() {
+        "maker" => "https://github.com/bytek3d",
+        "license" => "https://github.com/bytek3d/karva-studio/blob/main/LICENSE",
+        _ => "https://github.com/bytek3d/karva-studio",
+    })
 }
 
 /// Adresi ya da dosyayı varsayılan uygulamada açar (yalnız sabit/denetlenmiş hedefler)
@@ -344,9 +356,9 @@ fn assistant_stop() {
     assistant::stop();
 }
 
-/// Açık modeli slicer'a gönderir; `id` verilirse o slicer tercih olarak kaydedilir
+/// Açık modeli (`path` verilirse o dosyayı, belgeye dokunmadan) slicer'a gönderir; `id` verilirse o slicer tercih olarak kaydedilir
 #[tauri::command]
-async fn send_to_slicer(state: State<'_, AppState>, id: Option<String>) -> Result<SentToSlicer, String> {
+async fn send_to_slicer(state: State<'_, AppState>, id: Option<String>, path: Option<String>) -> Result<SentToSlicer, String> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let list = slicers::list();
@@ -359,7 +371,10 @@ async fn send_to_slicer(state: State<'_, AppState>, id: Option<String>) -> Resul
         if id.is_some() {
             slicers::set_pref(&sl.id)?;
         }
-        let (path, exported) = state.slicer_file()?;
+        let (path, exported) = match path {
+            Some(p) => document::slicer_file_of(PathBuf::from(p))?,
+            None => state.slicer_file()?,
+        };
         slicers::open(&sl.id, &path)?;
         Ok(SentToSlicer { slicer: sl.name, path: path.to_string_lossy().into_owned(), exported })
     })
@@ -471,6 +486,41 @@ async fn side_faces(state: State<'_, AppState>, dirs: Vec<[f32; 3]>, angle: f32,
     tauri::async_runtime::spawn_blocking(move || state.sides(&dirs, angle, visible, target).map(Response::new)).await.map_err(|e| e.to_string())?
 }
 
+/// Tıklanan yerdeki delik ya da mil
+#[tauri::command]
+async fn round_at(state: State<'_, AppState>, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::round::Round>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.round_at(face, point)).await.map_err(|e| e.to_string())?
+}
+
+/// Ölçüsü değiştirilecek yer: tıklanan yuvarlak ya da düz yüz ve karşısındakiler
+#[tauri::command]
+async fn dim_at(state: State<'_, AppState>, face: usize, point: [f32; 3]) -> Result<Option<mesh_core::ops::dims::Picked>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.dim_at(face, point)).await.map_err(|e| e.to_string())?
+}
+
+/// Tam çevreli bütün delik ve miller (asistan için)
+#[tauri::command]
+async fn round_list(state: State<'_, AppState>, target: Option<usize>) -> Result<Vec<(usize, mesh_core::ops::round::Round)>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.cancellable(move |s| s.rounds(target, 80))).await.map_err(|e| e.to_string())?
+}
+
+/// Açıklıkların ve düz yüzlerin merkezleri: yer seçen araçlar bunlara oturur
+#[tauri::command]
+async fn centre_list(state: State<'_, AppState>) -> Result<Vec<(usize, mesh_core::ops::centre::Centre)>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.centres()).await.map_err(|e| e.to_string())?
+}
+
+/// İki yerin arasındaki ölçü
+#[tauri::command]
+async fn dim_between(state: State<'_, AppState>, a: mesh_core::ops::dims::Place, b: mesh_core::ops::dims::Place) -> Result<mesh_core::ops::dims::Gap, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.dim_between(a, b)).await.map_err(|e| e.to_string())?
+}
+
 /// Tablaya oturabilecek yüzeyler
 #[tauri::command]
 async fn rest_faces(state: State<'_, AppState>, target: Option<usize>) -> Result<Vec<mesh_core::ops::rests::Rest>, String> {
@@ -534,6 +584,33 @@ mod tests {
         for bad in ["", "v1.2", "1.2.3/../../x", "v1.2.3&calc", "v1..3", "latest"] {
             assert!(super::release_url(bad).is_err(), "{bad}");
         }
+    }
+
+    /// Şeritteki her aracın bağlı ajanda karşılığı olmalı: kılavuzda anlatılan bir komut ya da `HAND`de nedeni
+    #[test]
+    fn tools_have_agent_commands() {
+        let tools = include_str!("../../src/lib/tools.ts");
+        let code = include_str!("../../src/lib/assistant.ts").replace("\r\n", "\n");
+        let guide = include_str!("../../src/lib/assistant-guide.md");
+        let table = |name: &str| code.split(&format!("export const {name}: Record<string, string> = {{")).nth(1).unwrap().split("\n};").next().unwrap().to_string();
+        let (alias, hand) = (table("ALIAS"), table("HAND"));
+        let after = |t: &str, key: &str| t.split([' ', '\n']).collect::<Vec<_>>().windows(2).find(|w| w[0] == format!("{key}:")).map(|w| w[1].trim_matches([',', '"']).to_string());
+        let mut missing = Vec::new();
+        let mut seen = 0;
+        for t in tools.split("{ id: \"").skip(1).filter(|t| t.split('}').next().unwrap().contains("key: \"tool")) {
+            let id = t.split('"').next().unwrap();
+            seen += 1;
+            if after(&hand, id).is_some() {
+                continue;
+            }
+            let name = after(&alias, id).unwrap_or(id.into());
+            // komut hem kılavuzda hem kodda olmalı
+            if !guide.contains(&format!("`{name}`")) || !(code.contains(&format!("\n  {name}: ")) || code.contains(&format!("case \"{name}\":"))) {
+                missing.push(id.to_string());
+            }
+        }
+        assert!(seen > 40, "{seen}");
+        assert!(missing.is_empty(), "ajan komutu eksik araçlar: {missing:?}");
     }
 
     /// Arka uçtaki her Türkçe metnin `errors.ts` içinde İngilizcesi olmalı
@@ -733,7 +810,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, quick_look, mesh_buffer, buffer_piece, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, work_progress, find_defects, side_faces, rest_faces, orient_plan, support_preview, support_done, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file, update::update_install])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_page, open_log, log_ui, open_file, quick_look, mesh_buffer, buffer_piece, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, work_progress, find_defects, side_faces, rest_faces, round_at, dim_at, dim_between, round_list, centre_list, orient_plan, support_preview, support_done, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file, explore::explore_scan, explore::explore_stop, explore::explore_clear, explore::explore_list, explore::explore_thumb, explore::explore_reveal, explore::explore_turn, explore::explore_turn_done, explore::explore_delete, update::update_install])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             #[cfg(windows)]

@@ -352,6 +352,26 @@ const ART: Record<string, ReactNode> = {
       {line("M13 5l6 3M13 9l6 3", "#fff", 1.3)}
     </>
   ),
+  resizeRound: (
+    <>
+      <g stroke={INK} strokeLinejoin="round">
+        <polygon points="2,17 16,24.500 16,30 2,22.500" fill="var(--art-2)" />
+        <polygon points="30,17 16,24.500 16,30 30,22.500" fill="var(--art-3)" />
+        <polygon points="16,9.500 30,17 16,24.500 2,17" fill="var(--art-1)" />
+        <ellipse cx={16} cy={17} rx={6} ry={3.200} fill="var(--art-hole)" />
+      </g>
+      <ellipse cx={16} cy={17} rx={9.500} ry={5} fill="none" stroke={G} strokeWidth={1.6} strokeDasharray="3 2" />
+      {line("M6 5h20M9 2L6 5l3 3M23 2l3 3-3 3", G, 2)}
+    </>
+  ),
+  printCheck: (
+    <>
+      <rect x={4} y={3} width={20} height={26} rx={2} fill="var(--art-1)" stroke={INK} />
+      {line("M8 10l2 2 3-4M8 18l2 2 3-4M16 10h5M16 18h5M8 25h13", INK, 1.6)}
+      <circle cx={24} cy={24} r={6.500} fill={G} stroke={INK} />
+      {line("M21 24l2.200 2.200 4-4.400", "#fff", 2)}
+    </>
+  ),
   hollow: (
     <>
       <Cube x={16} y={16} r={14} />

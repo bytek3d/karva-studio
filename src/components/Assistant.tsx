@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSure } from "./AskDelete";
 import { Check as Tick, Circle, LogIn, RefreshCw, Send, Square, Trash2, X } from "lucide-react";
 import * as api from "../lib/api";
 import { actionName, buildPrompt, type Host, MAX_ROUNDS, type Message, parseReply, perform, Refused, type Step } from "../lib/assistant";
@@ -29,6 +30,7 @@ export function Assistant({ open, host, close }: { open: boolean; host: Host; cl
   /** oturum açma penceresi açıldı, sonucu bekleniyor */
   const [signing, setSigning] = useState(false);
   const [agent, setAgent] = useState(() => localStorage.getItem("assistantAgent") ?? "");
+  const sure = useSure();
   const [ask, setAsk] = useState(() => localStorage.getItem("assistantAsk") !== "0");
   const [chat, setChat] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -101,17 +103,17 @@ export function Assistant({ open, host, close }: { open: boolean; host: Host; cl
         show([...now, { who: "agent", text: say, steps }]);
         if (!steps.length) return;
         setRunning("act");
-        const mark = (i: number, state: Step["state"], note?: string) => {
-          steps[i] = { ...steps[i], state, note };
+        const mark = (i: number, state: Step["state"], note?: string, data?: string) => {
+          steps[i] = { ...steps[i], state, note, data };
           show([...now.slice(0, -1), { who: "agent", text: say, steps: [...steps] }]);
         };
         let refused = false;
         for (let i = 0; i < steps.length; i++) {
           mark(i, "run");
           try {
-            const note = await perform(host, steps[i].action, askRef.current, t);
+            const { note, data } = await perform(host, steps[i].action, askRef.current, t);
             if (gone()) return mark(i, "skip");
-            mark(i, "ok", note || undefined);
+            mark(i, "ok", note || undefined, data);
           } catch (e) {
             refused = e instanceof Refused;
             mark(i, refused ? "skip" : "fail", e instanceof Error ? e.message : String(e));
@@ -121,7 +123,7 @@ export function Assistant({ open, host, close }: { open: boolean; host: Host; cl
         }
         if (gone()) return;
         const word = { ok: "yapıldı", fail: "HATA", skip: "yapılmadı", wait: "yapılmadı", run: "yapılmadı" };
-        show([...now, { who: "result", text: (refused ? "Kullanıcı önizlemede vazgeçti. " : "") + steps.map((s, i) => `${i + 1}. ${s.action.do}: ${word[s.state]}${s.note ? ` (${s.note})` : ""}`).join("; ") }]);
+        show([...now, { who: "result", text: (refused ? "Kullanıcı önizlemede vazgeçti. " : "") + steps.map((s, i) => `${i + 1}. ${s.action.do}: ${word[s.state]}${s.data ?? s.note ? ` (${s.data ?? s.note})` : ""}`).join("; ") }]);
         if (refused) return;
         if (k + 1 >= MAX_ROUNDS) return show([...now, { who: "agent", text: t.asLimit }]);
       }
@@ -139,7 +141,7 @@ export function Assistant({ open, host, close }: { open: boolean; host: Host; cl
     <aside aria-label={t.asTitle} className={`z-10 w-[320px] shrink-0 flex-col border-l border-line bg-panel ${open ? "flex" : "hidden"}`}>
       <div className="flex items-center gap-1 border-b border-line py-1.5 pr-1.5 pl-3">
         <h3 className="flex-1 font-semibold">{t.asTitle}</h3>
-        <IconButton icon={Trash2} size={15} label={t.asClear} disabled={!chat.length || !!running} onClick={() => (setChat([]), setError(""))} />
+        <IconButton icon={Trash2} size={15} label={t.asClear} disabled={!chat.length || !!running} onClick={async () => (await sure(t.asClear, t.asTitle)) && (setChat([]), setError(""))} />
         <IconButton icon={X} size={16} label={t.close} onClick={close} />
       </div>
 

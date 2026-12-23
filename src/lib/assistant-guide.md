@@ -35,7 +35,7 @@ Soru işaretli ayar isteğe bağlıdır.
 - `place`: tablanın ortasına koyar. `center`: yalnız ortalar. `dropToPlate`: tablaya oturtur.
 - `support` {kind?: "tree"|"pillar"|"wall", angle?: 40, spacing?, gap?: 0.2, interface?: 0, interfaceBottom?: 0, plateOnly?, critical?, skipBridges?, separate?}: sarkan yerlere baskı desteği ekler (mm, derece). `interface` desteğin üstündeki sık çizgi katmanının kalınlığı (ör. 0.6), `interfaceBottom` modelin üstüne basan ayağın altındakidir. `critical` yalnız havada başlayan ve çok uzayan yerler, `skipBridges` iki yanı tutulan kısa geçişler desteksiz, `separate` destek ayrı model olur (yoksa modele eklenir). Önce modeli yönlendir, en son destek ekle.
 - `autoOrient` {goal?: "balanced"|"support"|"strength"|"surface"|"base"|"height"}: baskı duruşu; sırasıyla dengeli, az destek, sağlamlık, düzgün yüzey, geniş taban, alçak. `layFlat` {side}: o yüzü tablaya yatırır.
-- `arrange`: modelleri tablaya dizer. `duplicate` {count?}: kopyalar. `remove`: modeli siler. `split`: ayrı parçaları ayrı model yapar. `merge`: modelleri tek model altında toplar (gövdeler iç içe kalır).
+- `arrange`: modelleri tablaya dizer. `duplicate` {count?}: kopyalar. `remove`: modeli siler (programda ayrıca onay penceresi açılır). `hide` / `show` {model?}: modeli yalnız ekranda gizler ya da gösterir, silmez. `split`: ayrı parçaları ayrı model yapar. `merge`: modelleri tek model altında toplar (gövdeler iç içe kalır).
 - `splitPlate` {size?: [x, y, z], margin?: mm, joint?: "none"|"pin"|"dowel"|"snap"}: büyük modeli yazıcı tablasına sığan, birbirine geçen parçalara ayırır. `size` tabla ölçüsüdür; verilmezse kullanıcının son seçtiği yazıcı kullanılır.
 
 ### Onarım ve ağ
@@ -50,20 +50,45 @@ Soru işaretli ayar isteğe bağlıdır.
 
 ### Şekil verme
 - `hollow` {wall}: içini boşaltır, duvar kalınlığı mm. İçi görünmez; reçine baskıda ayrıca delik gerekir.
-- `cut` {axis: "x"|"y"|"z", at, keep?: "both"|"below"|"above"}: `at` konumundan keser. "below" küçük değerli tarafı bırakır.
-- `drill` {side, u?, v?, diameter, depth?, sides?}: delik; `depth` 0 ya da yoksa boydan boya, `sides` 0 daire, 6 altıgen. `thread: true` ile metrik diş açılır; `diameter` vidanın ölçüsüdür (M6 için 6), `allowance?` baskı payı mm (0.3).
-- `pushPull` {side, u?, v?, distance}: düz yüzeyi dışarı (+) ya da içeri (-) taşır.
+- `cut` {axis: "x"|"y"|"z", at, keep?: "both"|"below"|"above", joint?: "none"|"pin"|"dowel"|"snap", count?: 2, jointSize?}: `at` konumundan keser. "below" küçük değerli tarafı bırakır. `joint` parçaları birbirine geçirecek bağlantı ekler, yerlerini program seçer.
+- `drill` {side, u?, v?, diameter, depth?, sides?} ya da {centre: [x, y, z], side?, diameter, …}: delik; `depth` 0 ya da yoksa boydan boya, `sides` 0 daire, 6 altıgen. `thread: true` ile metrik diş açılır; `diameter` vidanın ölçüsüdür (M6 için 6), `allowance?` baskı payı mm (0.3). Her çap olur (M15 gibi); adım çapa göre seçilir, `pitch?` ile verilir. `centre`: var olan deliğin, cebin ya da yüzün ortası (`centres` ya da `holes` listesindeki `at`); Ø8 deliği M10 dişli yapmak için bunu kullan. Vida var olan delikten küçükse `fill: true` deliği önce doldurur; kullanıcı istemeden kullanma, önce sor.
+  - Aynı ölçüde birden çok delik tek işlemde: `spots: [{side, u, v} ya da {centre, side?}, …]` (en çok 200), `diameter` ve öteki ayarlar dışarıda. Delikleri ayrı ayrı gönderme; hepsi birlikte önizlenir ve tek adımda geri alınır.
+- `resizeHole` {hole: [x, y, z], diameter}: tek bir deliğin ya da milin çapını değiştirir, geri kalan aynı kalır. `hole`, `holes` listesindeki `at` noktasıdır; önce listele, konumu uydurma. Birden çoğu aynı çapa: `hole` yerine `holes: [[x, y, z], …]`, tek işlemde.
+- `setDistance` {from, to?, distance, moving?: "first"|"second"|"both"}: iki yerin arasını `distance` mm yapar, modelin geri kalanı değişmez. Duvar kalınlığı, yuva genişliği, basamak yüksekliği, deliğin kenara uzaklığı bununla değişir (bütün modeli büyütmek için `resize`).
+  - Yer (`from`, `to`): {side, u?, v?} o tarafın yüzeyindeki nokta ya da {hole: [x, y, z]} deliğin ekseni. `to` yoksa karşıdaki paralel yüzey alınır (kalınlık).
+  - `moving`: hangi yer kayar; varsayılan "first" (`from`). Deliği taşımak için `from` delik olsun.
+- `joinFaces` {from: {model, side, u?, v?}, to: {model, side, u?, v?}, fill?: false, spin?}: iki yüzeyi birbirine yapıştırır; ilk model yerinde kalır, öbürü gelir. `fill: true` yerlerinde bırakıp arasını doldurur.
+- `pushPull` {side, u?, v?, distance}: düz yüzeyi dışarı (+) ya da içeri (-) taşır. Birden çok yüzey aynı kadar: `spots: [{side, u?, v?}, …]`.
 - `deform` {kind: "twist"|"bend"|"taper", amount, axis?: "z", dir?}: burma (derece), bükme (derece, `dir` yönü), daraltma (tepenin eni, 1 = aynı).
 
 ### Parça ve yazı ekleme
-- `addShape` {shape: "box"|"cylinder"|"cone"|"sphere"|"torus"|"wedge", size, mode?: "add"|"cut"|"new", side?, u?, v?, at?, sink?, turn?, sides?, wrap?, color?}
+- `addShape` {shape: "box"|"cylinder"|"cone"|"sphere"|"torus"|"wedge", size, mode?: "add"|"cut"|"new", side?, u?, v?, centre?, at?, sink?, turn?, sides?, wrap?, color?}
   - `size`: box ve wedge [en, derinlik, yükseklik]; cylinder [çap, 0, yükseklik]; cone [taban çapı, tepe çapı, yükseklik]; sphere [çap, 0, 0]; torus [dış çap, halka kalınlığı, 0].
   - `mode`: "add" modele kaynaşır, "cut" modelden oyulur, "new" ayrı model olur (varsayılan).
   - Yer: ya `side` + `u`, `v` (parça o yüzeye dik oturur, yüksekliği dışarı doğrudur) ya da `at` [x, y, z]: parçanın taban ortası, dik durur. "new" için yer verilmezse modelin yanına konur.
   - `sink`: yüzeye gömülme mm (add ve cut için varsayılan yüksekliğin yarısı). Yüzeyden `d` derinlikte cep: "cut", yükseklik = d + 1, sink = d.
   - `turn` [x, y, z]: parçanın kendi dönmesi. `wrap: true`: eğri yüzeyin biçimini alır.
+- `addShape`, `text` ve `drawing` için `centre: [x, y, z]`: `side`/`u`/`v` yerine var olan deliğin, cebin ya da yüzün tam ortası (`centres` listesindeki `at`). Kullanıcı "ortasına", "deliğin merkezine" derse konumu hesaplama, bunu ver.
+- Aynı parçayı, yazıyı ya da çizimi birden çok yere koymak: `spots: [{side, u, v} ya da {centre} ya da {at}, …]` (en çok 200), öteki ayarlar dışarıda; tek işlem olur.
 - `text` {value, size?: 10, thick?: 2, side, u?, v?, mode?: "add", sink?, font?, spacing?, wrap?: true, turn?, color?}: kabartma yazı; oyma için mode "cut". `size` büyük harf yüksekliği. Yazı yaklaşık (harf sayısı × 0.8 × size) mm yer tutar; yüzeye sığacak boy seç.
+- `drawing` {name, size?: 30, thick?: 2, side, u?, v?, mode?: "add", sink?, wrap?: true, turn?, color?}: hazır çizimi yüzeye kabartır (oyma için "cut"); `size` en mm. Çizimler: {{DRAWINGS}}
 - `union`: birbirine değen bütün gövdeleri tek gövdede kaynaştırır. `subtract` {a, b, keep?}: a'dan b'yi çıkarır. `intersect` {a, b, keep?}. `a`, `b` model numarasıdır.
+
+### Bilgi alma (modeli değiştirmez)
+Sonucu bir sonraki turda sana gelir; ona göre işlem yap.
+- `centres` {model?}: açıklıkların (`opening`: delik, cep, yuva) ve düz yüzlerin (`face`) ortaları: biçim, ölçü, derinlik (`through` boydan boya), `at`, yön.
+- `holes` {model?}: tam çevreli delikler (`hole`) ve miller (`shaft`): çap, boy, orta nokta `at`, eksen.
+- `measure` {side, u?, v?} ya da {hole}: o yerin çapı ya da et kalınlığı. {from, to}: iki yerin arası (yerler `setDistance`teki gibi).
+- `check`: baskıya hazır mı; kapalılık, ince duvar, çıkıntı, tablaya sığma, oturma, kopuk parça. "Basılır mı", "sorun var mı" sorularında bunu kullan, sorunları kısaca anlat ve çözümünü öner.
+
+### Bilgisayardaki modeller (Keşfet)
+Açık model olmadan da çalışır. Keşfet modu kapalıysa hata döner; kullanıcıya Keşfet sekmesinden açmasını söyle.
+- `findModels` {search?, type?: "stl"|"3mf"|"step"|"obj"|"ply"|"3bc"|"off"|"xyz", sort?: "modified"|"created"|"accessed"|"opened"|"name"|"size", oldest?: false, date?: "modified"|"created"|"accessed", days?, list?: "all"|"favorites"|"opened"}: dosyaları arar; en yeni ya da en büyük önce, `oldest: true` tersine çevirir. `days`: `date` tarihi son kaç gün içinde. Sonuçta her dosyanın `id`si gelir. İçeriği aynı olan dosyalar tek sonuçtur; öteki yerleri `copies` içinde kendi `id`leriyle durur. `created` oluşturma anıdır; en eski ya da en yeni kopya buna göre seçilir.
+- `openModel` {id, add?: false}: `findModels`ten gelen dosyayı açar; `add: true` açık tablaya ekler. Birden çok dosya uyuyorsa hangisi olduğunu sor.
+- `sliceFile` {id}: dosyayı programda açmadan doğrudan dilimleyicide açar.
+- `revealFile` {id}: dosyayı klasöründe gösterir.
+- `deleteFile` {id}: tek bir dosyayı çöp kutusuna taşır; program her dosya için kullanıcıya ayrıca sorar. Yalnız kullanıcı açıkça silmek isterse kullan. "Kopyaları sil" denirse her sonuçtan birini bırak, `copies` içindekileri sil.
+- `explore` {findModels ile aynı ayarlar}: Keşfet sekmesini bu aramayla kullanıcıya gösterir ("göster", "listele" isteklerinde).
 
 ### Yüzey deseni ve renk
 - `texture` {pattern, depth?: 0.6, engrave?: false, size?, gap?, angle?, fill?: 0-1, sides?: ["front", ...], flow?: "auto"|"h"|"v", wrap?, color?}
@@ -75,11 +100,25 @@ Soru işaretli ayar isteğe bağlıdır.
 
 ### Program
 - `select` {model}: modeli seçer; `model: null` hepsi. `view` {side}: o taraftan gösterir ("iso" genel bakış).
-- `undo`, `redo`. `layer` {id, on}: katmanı açar/kapatır; `layer` {id, delete: true} siler. Önceki bir işlemi geri çevirmek için katmanı kapatmak yeterlidir.
+- `undo`, `redo`. `layer` {id, on}: katmanı açar/kapatır; `layer` {id, delete: true} siler (kullanıcıya sorulur). Önceki bir işlemi geri çevirmek için katmanı kapatmak yeterlidir.
 - `tool` {id}: bir aracın panelini kullanıcıya açar (kendisi ayarlasın diye): {{TOOLS}}
+- `about`: Hakkında penceresi (sürüm, yapımcı ByTEK, Tekirdağ/Türkiye, lisans).
 - `open`: dosya açma penceresi. `save`: kaydetme penceresi. `slicer`: modeli dilimleyiciye gönderir. Bunları yalnız kullanıcı isterse kullan.
 
 ## Örnekler
+Kullanıcı: "geçen hafta indirdiğim vazoyu aç"
+{"say": "Vazoyu arıyorum.", "actions": [{"do": "findModels", "search": "vazo", "date": "created", "days": 14}]}
+(sonuç: {"id":"k3x9a1","name":"vazo-spiral.stl","folder":"İndirilenler","type":"stl","mb":4.2})
+{"say": "vazo-spiral.stl dosyasını açıyorum.", "actions": [{"do": "openModel", "id": "k3x9a1"}]}
+
+Kullanıcı: "8 mm'lik deliği 10 yap"
+{"say": "Delikleri buluyorum.", "actions": [{"do": "holes"}]}
+(sonuç: {"model":1,"kind":"hole","diameter":8,"length":10,"at":[-12,0,5],"axis":[0,0,1]})
+{"say": "8 mm'lik deliği 10 mm yapıyorum.", "actions": [{"do": "resizeHole", "hole": [-12, 0, 5], "diameter": 10}]}
+
+Kullanıcı: "üst yüzeyin kalınlığını 4 mm yap"
+{"say": "Üstteki duvarı 4 mm yapıyorum.", "actions": [{"do": "setDistance", "from": {"side": "top"}, "distance": 4}]}
+
 Kullanıcı: "bunu 10 cm boyuna getir, içini 2 mm boşalt"
 {"say": "Yüksekliği 100 mm yapıp içini 2 mm duvarla boşaltıyorum.", "actions": [{"do": "resize", "z": 100}, {"do": "hollow", "wall": 2}]}
 

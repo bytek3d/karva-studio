@@ -10,6 +10,7 @@ import { IconButton } from "./ui";
 /** Adı araç kimliğinden farklı olan işlemler → aynı çizim ve adı kullanan araç */
 const TOOL: Record<string, string> = {
   layFlatFace: "layFlat",
+  setDistance: "resizeRound",
   layDir: "layFlat",
   removeSmallShells: "removeShells",
   healAll: "defects",
@@ -20,6 +21,7 @@ const TOOL: Record<string, string> = {
 
 export const editable = (l: LayerInfo) => l.steps === 1 && (canEdit(l.id) || (["text", "svgPart", "partAdd", "partCut", "addShape"].includes(l.op) && canEditPart(l.id)));
 
+export const layerName = (l: LayerInfo, t: T) => label(l.op, t);
 function label(op: string, t: T): string {
   if (op === "removeObject") return t.removeModel;
   if (op === "removeShell") return t.ctxRemovePart;

@@ -1,6 +1,7 @@
 import { fmtPlain, fmtShort } from "../lib/format";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Check as Tick, Eye, Minus, Plus, RotateCcw } from "lucide-react";
+import { flushSync } from "react-dom";
+import { Check as Tick, ChevronDown, ChevronUp, Eye, Minus, Plus, RotateCcw, Undo2, X } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS } from "../lib/tools";
 import { RIM_EVENT, RIM_WALL, type MeshStats, type Vec3 } from "../lib/api";
@@ -64,23 +65,64 @@ export function Check({ label, value, onChange, def }: { label: string; value: b
   );
 }
 
+/** Sayı kutusu: serbestçe silinip yazılır, değer Enter'a basınca ya da kutudan çıkınca işlenir (sınıra çekme de o zaman).
+ *  Esc yazılanı bırakır; ok tuşları ve oklar hemen işler. `onEnter` yeni değerle çalışır */
 export function Num({ value, onChange, step = 1, label, onEnter, def }: { value: number; onChange: (v: number) => void; step?: number; label: string; onEnter?: () => void; def?: number }) {
   const reset = useReset(label, value, def, onChange);
+  const [text, setText] = useState<string | null>(null);
+  const enter = useLatest(onEnter);
+  const shown = fmtPlain(Number.isFinite(value) ? value : 0, 2);
+  const commit = () => {
+    if (text === null) return;
+    const v = parseTyped(text);
+    // panelin yeni değeri görmesi beklenir: hemen ardından onEnter çalışabilir
+    flushSync(() => {
+      setText(null);
+      if (v !== null && text !== shown) onChange(v);
+    });
+  };
+  const nudge = (d: number) => {
+    const from = (text === null ? null : parseTyped(text)) ?? value;
+    setText(null);
+    onChange(+(from + d * step).toFixed(4));
+  };
   return (
     <>
-    {reset}
-    <input
-      type="number"
-      aria-label={label}
-      value={Number.isFinite(value) ? +value.toFixed(2) : 0}
-      step={step}
-      onChange={(e) => {
-        const v = parseFloat(e.target.value);
-        if (Number.isFinite(v)) onChange(v);
-      }}
-      onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
-      className="h-7 w-[68px] rounded border border-line bg-panel2 px-1.5 text-fg tabular-nums outline-none focus:border-accent"
-    />
+      {reset}
+      <span className="group/num relative inline-flex">
+        <input
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          aria-label={label}
+          data-typing={text === null ? undefined : ""}
+          value={text ?? shown}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              nudge(e.key === "ArrowUp" ? 1 : -1);
+            } else if (e.key === "Escape" && text !== null) {
+              e.stopPropagation();
+              setText(null);
+            } else if (e.key === "Enter") {
+              // ilk Enter yazılanı işler; panelin kendi Enter'ı aynı basışta çalışmasın
+              if (text !== null) e.stopPropagation();
+              commit();
+              enter.current?.();
+            }
+          }}
+          className="h-7 w-[68px] rounded border border-line bg-panel2 pr-4 pl-1.5 text-fg tabular-nums outline-none focus:border-accent"
+        />
+        <span className="absolute inset-y-px right-px flex w-3.5 flex-col opacity-0 transition group-focus-within/num:opacity-100 group-hover/num:opacity-100">
+          {([1, -1] as const).map((d) => (
+            <button key={d} type="button" tabIndex={-1} aria-label={`${label} ${d > 0 ? "+" : "−"}${step}`} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => nudge(d)} className="grid flex-1 place-items-center text-muted hover:text-fg">
+              {d > 0 ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+            </button>
+          ))}
+        </span>
+      </span>
     </>
   );
 }
@@ -253,6 +295,26 @@ function useRimEvent(on: () => void) {
   }, []);
 }
 
+/** Birden çok yer seçilen araçlarda sayı ve kaldırma düğmeleri; tek yerde görünmez. `short`: başka denetimin yanında */
+export function Picks({ n, last, none, short }: { n: number; last: () => void; none: () => void; short?: boolean }) {
+  const t = useT();
+  if (n < 2) return null;
+  const btn = "grid h-6 w-7 shrink-0 place-items-center rounded border border-line bg-panel2 text-fg transition hover:border-accent/60";
+  return (
+    <div className={`flex items-center gap-1.5 text-[12.5px] font-medium whitespace-nowrap ${short ? "shrink-0" : "w-full"}`}>
+      <span className={short ? "" : "mr-auto"} title={t.pkCount}>
+        {short ? n : `${t.pkCount}: ${n}`}
+      </span>
+      <button type="button" title={t.pkLast} aria-label={t.pkLast} onClick={last} className={btn}>
+        <Undo2 size={13} />
+      </button>
+      <button type="button" title={t.pkNone} aria-label={t.pkNone} onClick={none} className={btn}>
+        <X size={13} />
+      </button>
+    </div>
+  );
+}
+
 export function SmallBtn({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button
@@ -268,10 +330,12 @@ export function SmallBtn({ children, onClick, disabled }: { children: ReactNode;
 
 export function Apply({ onClick, disabled, label, note }: { onClick: () => void; disabled?: boolean; /** boşsa "Önizle": sonuç önce gösterilir */ label?: string; note?: string }) {
   const t = useT();
+  const now = useLatest({ onClick, disabled });
   return (
     // uzun panelde de hep görünsün: kaydırma alanının altına yapışır
     <div className="sticky -bottom-3 z-10 w-full bg-panel py-2">
-      <button type="button" data-apply disabled={disabled} onClick={onClick} className="flex h-8 w-full items-center justify-center gap-1.5 rounded bg-accent px-3 font-semibold text-white transition hover:brightness-110 disabled:opacity-40">
+      {/* `disabled` değil: sayı yazıp doğrudan buna basınca değer önce işlenir, düğme ancak o an açılır. Yakalama: değer işlenince satır kayarsa tıklama yine bu düğmenindir */}
+      <button type="button" data-apply aria-disabled={disabled} onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onClick={() => !now.current.disabled && now.current.onClick()} className="flex h-8 w-full items-center justify-center gap-1.5 rounded bg-accent px-3 font-semibold text-white transition hover:brightness-110 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:brightness-100">
         {label ? <Tick size={14} /> : <Eye size={14} />} {label ?? t.pvBtn}
       </button>
       {note && <p className="mt-1 text-center text-[11.5px] leading-4 text-warn">{note}</p>}

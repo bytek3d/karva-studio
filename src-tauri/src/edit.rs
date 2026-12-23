@@ -1,8 +1,25 @@
 //! Düzenleme işlemleri: arayüzden gelen istek -> mesh-core ops. Geri al/yinele belgede tutulur.
 
-use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, ends, heal, hollow, imprint, join, mend, orient, pattern, plate, remesh, repair, scan, sculpt, shapes, smooth, support, text, thicken, thread, transform, wrap};
+use mesh_core::ops::{boolean, centre, clay, color, connect, cut, decimate, deform, dims, ends, heal, hollow, imprint, join, mend, orient, pattern, plate, remesh, repair, round, scan, sculpt, shapes, smooth, support, text, thicken, thread, transform, wrap};
 use mesh_core::Mesh;
 use serde::{Deserialize, Serialize};
+
+/// Birden çok yerde yapılan işlemde hangi yerin olmadığını söyler
+fn spot_error(e: String, [x, y, z]: [f32; 3], only: bool) -> String {
+    if only {
+        return e;
+    }
+    format!("Seçilen yer ({x:.1}, {y:.1}, {z:.1}): {e}")
+}
+
+/// Aynı işlemdeki deliklerden birinin yeri
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Spot {
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    #[serde(default)]
+    pub fill: bool,
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -35,7 +52,11 @@ pub enum EditOp {
     /// düzlem: normal · p = offset
     Cut { normal: [f32; 3], offset: f32, keep: cut::Keep, #[serde(default)] connectors: Option<connect::Connectors> },
     /// `point`: yüzeydeki nokta, `normal`: yüzey normali; `depth` 0 = boydan boya, negatif = yalnız ilk duvar, `sides` 0 = daire
-    Drill { point: [f32; 3], normal: [f32; 3], diameter: f32, depth: f32, sides: usize, /** verilirse `diameter` vidanın M ölçüsüdür */ #[serde(default)] thread: Option<thread::Thread> },
+    Drill { point: [f32; 3], normal: [f32; 3], diameter: f32, depth: f32, sides: usize, /** verilirse `diameter` vidanın M ölçüsüdür */ #[serde(default)] thread: Option<thread::Thread>, /** `point` var olan yuvarlak deliğin merkezidir, delmeden önce doldurulur */ #[serde(default)] fill: bool, /** aynı ölçüde öteki delikler */ #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<Spot> },
+    /// Yuvarlak yerin (delik, mil) çapını değiştirir; `point`, `normal`: yüzeyindeki bir nokta
+    ResizeRound { point: [f32; 3], normal: [f32; 3], diameter: f32, /** aynı çapa getirilecek öteki yerler */ #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<dims::Place> },
+    /// Yüzeydeki iki yerin arasını `distance` mm yapar; yalnız `moving` olan yer kayar (bkz. mesh-core ops/dims.rs)
+    SetDistance { a: dims::Place, b: dims::Place, distance: f32, moving: dims::Moving },
     Hollow { wall: f32 },
     // tabladaki modeller (bkz. objects.rs)
     Duplicate { count: usize },
@@ -52,7 +73,7 @@ pub enum EditOp {
     /// İki parçayı seçilen yüzeylerinden birleştirir: ilk yüzün parçası yerinde kalır. `faces`, `angle`: FillRegion gibi.
     /// `rounds` doluysa yüzeyin tamamı yerine, `faces` sırasıyla bu yuvarlak alanlar birleşir
     JoinFaces { faces: Vec<usize>, angle: f32, #[serde(default)] fill: bool, #[serde(default)] spin: f32, #[serde(default)] rounds: Vec<join::Round> },
-    PushPull { face: usize, distance: f32 },
+    PushPull { face: usize, distance: f32, /** aynı kadar itilecek öteki yüzeyler */ #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<usize> },
     Sculpt { points: Vec<[f32; 3]>, radius: f32, strength: f32, brush: sculpt::Brush },
     /// hamur gibi çekme, bükme, burma, şişirme
     Clay(clay::Grip),
@@ -70,7 +91,7 @@ pub enum EditOp {
     /// Bozuk görünen küçük yerleri bulup onarır
     HealAll { angle: f32 },
     /// `point`e en yakın deliği kapatır
-    CloseHole { point: [f32; 3], flat: bool },
+    CloseHole { point: [f32; 3], flat: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] more: Vec<[f32; 3]> },
     /// Bütün modeli `edge` mm kenarlı eşit üçgenlerle yeniden örer
     Remesh { edge: f32 },
     /// Tek kapalı gövde olarak baştan örer, istenirse kalınlaştırır
@@ -127,6 +148,17 @@ pub struct Part {
     /// `glyphs` yazı değil, SVG çizimidir (katman adı için)
     #[serde(default)]
     pub drawing: bool,
+    /// aynı parçanın konacağı öteki yerler
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<PartSpot>,
+}
+
+/// Aynı parçanın bir başka yeri
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+pub struct PartSpot {
+    pub place: PartPlace,
+    #[serde(default)]
+    pub wrap: bool,
 }
 
 /// Parçanın yeri (arayüzdeki önizlemeyle aynı dönüşüm)
@@ -314,12 +346,45 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
                 _ => cut::cut_plane(m, *normal, *offset, *keep)?,
             }
         }
-        EditOp::Drill { point, normal, diameter, depth, thread: Some(t), .. } => r.rebuilt = thread::tap(m, *point, *normal, *diameter, *depth, t)?,
-        EditOp::Drill { point, normal, diameter, depth, sides, .. } => r.rebuilt = imprint::drill_any(m, *point, *normal, *diameter, *depth, *sides)?,
+        EditOp::Drill { point, normal, diameter, depth, sides, thread, fill, more } => {
+            let mut w = m.clone();
+            let bar = mesh_core::cancel::Meter::new();
+            let all = (more.len() + 1) as f32;
+            let first = Spot { point: *point, normal: *normal, fill: *fill };
+            // biri açılamazsa hiçbiri açılmaz: hangisi olduğu söylenir
+            for (k, s) in std::iter::once(&first).chain(more).enumerate() {
+                let one = |w: &mut Mesh| {
+                    if s.fill {
+                        centre::fill(w, s.point, s.normal)?;
+                    }
+                    match thread {
+                        Some(t) => thread::tap(w, s.point, s.normal, *diameter, *depth, t),
+                        None => imprint::drill_any(w, s.point, s.normal, *diameter, *depth, *sides),
+                    }
+                };
+                let step = bar.span(k as f32 / all, (k + 1) as f32 / all, || one(&mut w));
+                let step = step.map_err(|e| spot_error(e, s.point, more.is_empty()))?;
+                r.rebuilt = r.rebuilt.or(step);
+            }
+            *m = w;
+        }
+        EditOp::SetDistance { a, b, distance, moving } => r.rebuilt = dims::set_distance(m, *a, *b, *distance, *moving)?,
+        EditOp::ResizeRound { point, normal, diameter, more } => {
+            let bar = mesh_core::cancel::Meter::new();
+            let all = (more.len() + 1) as f32;
+            let first = dims::Place { point: *point, normal: *normal };
+            for (k, p) in std::iter::once(&first).chain(more).enumerate() {
+                let step = bar.span(k as f32 / all, (k + 1) as f32 / all, || round::resize(m, p.point, p.normal, *diameter));
+                r.rebuilt = r.rebuilt.or(step.map_err(|e| spot_error(e, p.point, more.is_empty()))?);
+            }
+        }
         EditOp::Hollow { wall } => {
             hollow::hollow(m, *wall)?;
         }
-        EditOp::PushPull { face, distance } => sculpt::push_pull(m, *face, *distance)?,
+        EditOp::PushPull { face, distance, more } => {
+            let faces: Vec<usize> = std::iter::once(*face).chain(more.iter().copied()).collect();
+            sculpt::push_pull_all(m, &faces, *distance)?
+        }
         EditOp::Sculpt { points, radius, strength, brush } => sculpt::sculpt(m, points, *radius, *strength, *brush)?,
         EditOp::Clay(g) => clay::clay(m, g)?,
         EditOp::RemoveShell { face } => {
@@ -367,7 +432,11 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         EditOp::Texture { ranges, pattern: p } => r.detail = Some(pattern::apply(m, &expand(ranges, before)?, p)?).filter(|d| *d > p.detail),
         EditOp::Deform { kind, amount, dir, axis } => deform::deform(m, *kind, *amount, *dir, *axis)?,
         EditOp::HealAll { angle } => r.count = Some(heal::heal_all(m, *angle)?),
-        EditOp::CloseHole { point, flat } => heal::close_hole(m, *point, *flat)?,
+        EditOp::CloseHole { point, flat, more } => {
+            for p in std::iter::once(point).chain(more) {
+                heal::close_hole(m, *p, *flat).map_err(|e| spot_error(e, *p, more.is_empty()))?;
+            }
+        }
         EditOp::Remesh { edge } => remesh::remesh(m, *edge, &[])?,
         EditOp::Reconstruct(o) => scan::reconstruct(m, o)?,
         EditOp::Solidify { detail, offset } => hollow::solidify(m, *detail, *offset)?,
@@ -383,7 +452,7 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         return Err("İşlem sonunda model boş kaldı".into());
     }
     // fırça büyük üçgenleri böler; her darbede bildirim göstermeye değmez
-    if m.faces.len() != before && !matches!(op, EditOp::Paint { .. } | EditOp::Sculpt { .. } | EditOp::Clay(_) | EditOp::Drill { .. } | EditOp::PushPull { .. } | EditOp::Region { .. } | EditOp::HealAll { .. } | EditOp::CloseHole { .. }) {
+    if m.faces.len() != before && !matches!(op, EditOp::Paint { .. } | EditOp::Sculpt { .. } | EditOp::Clay(_) | EditOp::Drill { .. } | EditOp::ResizeRound { .. } | EditOp::SetDistance { .. } | EditOp::PushPull { .. } | EditOp::Region { .. } | EditOp::HealAll { .. } | EditOp::CloseHole { .. }) {
         r.faces = Some((before, m.faces.len()));
     }
     Ok(r)
@@ -400,7 +469,7 @@ mod tests {
                 {"op":"cut","normal":[0,0,1],"offset":5.5,"keep":"both"},{"op":"removeShell","face":3},{"op":"removeSmallShells","percent":5},
                 {"op":"paint","points":[[0,0,0]],"radius":2,"color":[255,0,0,255]},
                 {"op":"cut","normal":[0,0,1],"offset":5.5,"keep":"both","connectors":{"kind":"screw","shape":"tongue","size":3,"depth":8,"gap":0.15,"angle":0,"hold":"insert","grip":0,"flip":false,"points":[[0,0,0]]}},
-                {"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":3,"depth":0,"sides":0},{"op":"pushPull","face":1,"distance":-2},{"op":"hollow","wall":2},
+                {"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":3,"depth":0,"sides":0},{"op":"drill","point":[0,0,0],"normal":[0,0,1],"diameter":5,"depth":0,"sides":0,"thread":{"pitch":0.8,"gap":0.3},"fill":true,"more":[{"point":[5,0,0],"normal":[0,0,1]}]},{"op":"resizeRound","point":[0,0,0],"normal":[1,0,0],"diameter":6},{"op":"setDistance","a":{"point":[0,0,0],"normal":[1,0,0]},"b":{"point":[9,0,0],"normal":[-1,0,0]},"distance":12,"moving":"second"},{"op":"pushPull","face":1,"distance":-2},{"op":"hollow","wall":2},
                 {"op":"sculpt","points":[[0,0,0]],"radius":2,"strength":0.5,"brush":"grab"},
                 {"op":"clay","kind":"bend","at":[0,0,0],"center":[0,0,0],"axis":[0,0,1],"radius":5,"drag":[1,0,0],"linked":true},
                 {"op":"region","ranges":[[4,2]],"action":{"kind":"extrude","distance":2,"straight":true}},{"op":"region","ranges":[[0,1]],"action":{"kind":"heal"}},
@@ -412,7 +481,7 @@ mod tests {
                  "mapping":{"kind":"cylinder","center":[0,0],"radius":4},"keepEdges":true,"skipBase":true}},{"op":"deform","kind":"twist","amount":90}]"#,
         )
         .unwrap();
-        assert_eq!(ops.len(), 28);
+        assert_eq!(ops.len(), 31);
         assert!(matches!(ops[4], EditOp::Cut { keep: cut::Keep::Both, .. }));
     }
 }

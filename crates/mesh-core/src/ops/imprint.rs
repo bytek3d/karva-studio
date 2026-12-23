@@ -287,6 +287,14 @@ pub(crate) fn remove_faces(m: &mut Mesh, faces: impl Iterator<Item = usize>) {
     });
 }
 
+pub(crate) const EMPTY: &str = "Var olan delik bundan geniş, burada delinecek malzeme yok. Önce deliği doldurun ya da çapı büyütün.";
+
+/// Çıkarma modelden bir şey aldı mı
+pub(crate) fn cuts(before: &Mesh, after: &Mesh) -> bool {
+    let v = |m: &Mesh| crate::stats::compute(m).volume.abs();
+    v(before) - v(after) > 1e-6 * v(before) + 1e-4
+}
+
 /// `drill` gibi; delik kenara ya da başka deliğe denk gelirse gövde çıkararak deler, kapalı olmayan modeli önce onarır.
 /// Dönen sayı: yüzey baştan örüldüyse ızgara adımı (bkz. `boolean_any`)
 pub fn drill_any(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, sides: usize) -> Result<Option<f32>, String> {
@@ -301,20 +309,27 @@ pub fn drill_any(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, s
         *m = fixed;
         return Ok(None);
     }
-    if depth < 0.0 {
-        return Err(first);
+    let n = normalize(n);
+    if super::centre::bore(&fixed, p, n).is_some_and(|(r, _)| sides < 3 && 2.0 * r.radius >= dia - 0.01) {
+        return Err(EMPTY.into());
     }
-    let r = align(normalize(n), [0., 0., 1.]);
+    let wide = if sides < 3 { dia / 2.0 } else { dia / 2.0 / (PI / sides as f64).cos() as f32 };
+    // var olan deliğin üstünden: ilk duvar deliğin çevresinden ölçülür
+    let wall = if depth < 0.0 { super::centre::first_wall(&fixed, p, n, wide * 0.98).ok_or(first.clone())? + 0.2 } else { 0.0 };
+    let r = align(n, [0., 0., 1.]);
     let back = [0, 1, 2].map(|i| [r[0][i], r[1][i], r[2][i]]);
     let rad = dia as f64 / 2.0;
     let (rad, sides) = if sides < 3 { (rad, segments(rad)) } else { (rad / (PI / sides as f64).cos(), sides) };
     // eğik yüzeyde deliğin üstü açık kalmasın
     let over = dia * 0.5 + 0.5;
-    let down = if depth > 0.0 { depth } else { crate::mesh::len(m.aabb().size()) + 1.0 };
+    let down = if depth > 0.0 { depth } else if wall > 0.0 { wall } else { crate::mesh::len(m.aabb().size()) + 1.0 };
     let mut tool = super::shapes::cylinder(rad as f32, rad as f32, down + over, sides);
     tool.translate([0.0, 0.0, -down]);
     tool.transform(back, p);
     let (out, h) = super::boolean::boolean_any(&fixed, &tool, super::boolean::Kind::Subtract).map_err(|_| first)?;
+    if !cuts(&fixed, &out) {
+        return Err(EMPTY.into());
+    }
     *m = out;
     Ok(h)
 }

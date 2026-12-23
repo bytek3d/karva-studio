@@ -5,7 +5,6 @@ use super::cut::{cut_plane, Keep};
 use super::shapes::cylinder;
 use super::transform::align;
 use crate::mesh::{dot, normalize, Mesh};
-use crate::topo::Surface;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
@@ -73,13 +72,15 @@ pub fn tap(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, t: &Thr
     let n = normalize(n);
     let r = (dia + t.gap) / 2.0;
     let core = r - 0.541_27 * t.pitch;
+    if super::centre::bore(m, p, n).is_some_and(|(h, _)| h.radius >= r - 0.005) {
+        return Err(super::imprint::EMPTY.into());
+    }
     let reach = m.vertices.iter().map(|v| dot([0, 1, 2].map(|k| p[k] - v[k]), n)).fold(0.0, f32::max) + 1.0;
     let deep = if depth > 0.0 {
         depth
     } else if depth < 0.0 {
         // eğik karşı duvarda da deliğin tamamı açılsın
-        let d = Surface::new(m).exit([0, 1, 2].map(|k| p[k] - n[k] * 0.01), n.map(|x| -x));
-        if d.is_finite() { d + r * 0.5 + 0.2 } else { reach }
+        super::centre::first_wall(m, p, n, r * 0.98).map_or(reach, |d| d + r * 0.5 + 0.2)
     } else {
         reach
     };
@@ -93,11 +94,16 @@ pub fn tap(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, t: &Thr
     let small = cut_plane(&lead, [0.0, 0.0, 1.0], over * 0.9, Keep::Below)?;
     let r3 = align([0.0, 0.0, 1.0], n);
     let mut first = None;
+    let before = m.clone();
     for mut x in [tool, small] {
         x.transform(r3, p);
         let (out, g) = boolean_any(m, &x, Kind::Subtract)?;
         *m = out;
         first = first.or(g);
+        if !super::imprint::cuts(&before, m) {
+            *m = before;
+            return Err(super::imprint::EMPTY.into());
+        }
     }
     Ok(first)
 }
@@ -122,6 +128,36 @@ mod tests {
         };
         let step = 2.0 * PI / ((2.0 * PI * 4.0 / 0.45) as usize) as f32;
         assert!(peak(step * 4.0) > peak(step), "{} {}", peak(step * 4.0), peak(step));
+    }
+
+    #[test]
+    fn tap_in_a_hole_that_is_already_there() {
+        use crate::ops::{centre::fill, imprint::{drill, drill_any}};
+        let mut m = make(Shape::Box, [40.0, 30.0, 12.0], 4).unwrap();
+        let (c, up) = (m.aabb().center(), [0.0, 0.0, 1.0]);
+        let p = [c[0], c[1], m.aabb().max[2]];
+        drill(&mut m, p, up, 8.0, 0.0, 0).unwrap();
+        let v = compute(&m).volume;
+        let t = |pitch| Thread { pitch, gap: 0.3 };
+        // Ø8 deliğe M10, boydan boya ve yalnız ilk duvar
+        for depth in [0.0, -1.0] {
+            let mut a = m.clone();
+            tap(&mut a, p, up, 10.0, depth, &t(1.5)).unwrap();
+            let s = compute(&a);
+            assert!(s.watertight && s.shells == 1 && v - s.volume > 100.0, "{s:?}");
+            let mut a = m.clone();
+            drill_any(&mut a, p, up, 11.0, depth, 0).unwrap();
+            let s = compute(&a);
+            let ring = std::f64::consts::PI * (5.5f64.powi(2) - 16.0) * 12.0;
+            assert!(s.watertight && (v - s.volume - ring).abs() < 0.03 * ring, "{} {ring}", v - s.volume);
+        }
+        // M5 boşa düşer; doldurunca açılır
+        assert_eq!(tap(&mut m.clone(), p, up, 5.0, 0.0, &t(0.8)).unwrap_err(), crate::ops::imprint::EMPTY);
+        assert_eq!(drill_any(&mut m.clone(), p, up, 5.0, 0.0, 0).unwrap_err(), crate::ops::imprint::EMPTY);
+        fill(&mut m, p, up).unwrap();
+        tap(&mut m, p, up, 5.0, 0.0, &t(0.8)).unwrap();
+        let s = compute(&m);
+        assert!(s.watertight && s.volume > v + 300.0, "{s:?}");
     }
 
     #[test]

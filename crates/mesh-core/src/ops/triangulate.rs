@@ -90,6 +90,26 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Option<Vec<[usize; 3]>> {
         let others: Vec<&Vec<usize>> = hole_rings[hi + 1..].iter().collect();
         let visible = |vi: usize| {
             let v = pts[ring[vi]];
+            // önceki deliklerin bağlandığı köşe çizgide birden çok kez geçer: `m`yi yalnız biri içeriden görür
+            let n = ring.len();
+            let (p, q) = (pts[ring[(vi + n - 1) % n]], pts[ring[(vi + 1) % n]]);
+            let (left, right) = (cross3(v, q, m) > 0.0, cross3(p, v, m) > 0.0);
+            if if cross3(p, v, q) >= 0.0 { !(left && right) } else { !(left || right) } {
+                return false;
+            }
+            // yol üstünde başka köşe olmasın
+            let d = [v[0] - m[0], v[1] - m[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let on = |r: &[usize]| {
+                r.iter().any(|&k| {
+                    let x = [pts[k][0] - m[0], pts[k][1] - m[1]];
+                    let t = x[0] * d[0] + x[1] * d[1];
+                    pts[k] != v && pts[k] != m && t > 0.0 && t < l2 && (d[0] * x[1] - d[1] * x[0]).abs() <= 1e-9 * l2
+                })
+            };
+            if on(&ring) || on(&h) || others.iter().any(|o| on(o)) {
+                return false;
+            }
             let edges = |r: &[usize]| {
                 (0..r.len()).all(|k| {
                     let (a, b) = (r[k], r[(k + 1) % r.len()]);
@@ -308,6 +328,23 @@ mod tests {
 
     fn area(pts: &[P2], tris: &[[usize; 3]]) -> f64 {
         tris.iter().map(|t| cross3(pts[t[0]], pts[t[1]], pts[t[2]]) * 0.5).sum()
+    }
+
+    /// Aynı hizadaki ve art arda aynı köşeye bağlanan delikler
+    #[test]
+    fn many_holes_in_a_row() {
+        let ring = |x: f64, y: f64, r: f64, n: usize| -> Vec<P2> { (0..n).map(|i| std::f64::consts::TAU * i as f64 / n as f64).map(|a| [x + r * a.cos(), y + r * a.sin()]).collect() };
+        for (nx, ny, n) in [(6, 1, 32), (1, 6, 33), (7, 5, 32), (4, 4, 4), (9, 3, 7)] {
+            let outer = vec![[0.0, 0.0], [nx as f64 * 10.0, 0.0], [nx as f64 * 10.0, ny as f64 * 10.0], [0.0, ny as f64 * 10.0]];
+            let holes: Vec<Vec<P2>> = (0..nx * ny).map(|i| ring((i % nx) as f64 * 10.0 + 5.0, (i / nx) as f64 * 10.0 + 5.0, 3.0, n)).collect();
+            let pts: Vec<P2> = outer.iter().copied().chain(holes.iter().flatten().copied()).collect();
+            let t = triangulate(&outer, &holes).unwrap();
+            let area: Vec<f64> = t.iter().map(|t| cross3(pts[t[0]], pts[t[1]], pts[t[2]]) / 2.0).collect();
+            let want = signed_area(&outer) - holes.iter().map(|h| signed_area(h)).sum::<f64>();
+            assert!((area.iter().sum::<f64>() - want).abs() < 1e-6 * want, "{nx}×{ny} {n}");
+            assert!(area.iter().all(|a| *a > -1e-9), "{nx}×{ny} {n}");
+            assert_eq!(t.len(), pts.len() + 2 * holes.len() - 2);
+        }
     }
 
     #[test]
