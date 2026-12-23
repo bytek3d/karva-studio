@@ -1,9 +1,9 @@
 //! İki parçayı seçilen yüzeylerinden birleştirme: ikinci parça yüzeyine yanaştırılır ya da araları doldurulur.
 
 use super::boolean::{self, Kind};
-use super::{boundary_loops, repair};
+use super::{boundary_loops, color, repair};
 use crate::mesh::{cross, dot, len, sub, Mesh, DEFAULT_COLOR};
-use crate::topo::Surface;
+use crate::topo::{self, Surface};
 use std::collections::HashMap;
 
 /// Yanaştırınca çevreler arasında kalan şerit (mm)
@@ -25,6 +25,48 @@ fn plane(m: &Mesh, faces: &[usize]) -> Option<([f32; 3], [f32; 3])> {
     let l = len(n);
     // kapalı bir yüzey seçildiyse yönü yoktur
     (l as f64 > a * 0.2 && a > 0.0).then(|| (c.map(|x| (x / a) as f32), n.map(|x| x / l)))
+}
+
+/// `seeds` yüzlerinin birleştirilecek alanları: `color::region` gibi keskin kenarda durur. Kenar yumuşaksa alan gövdeyi
+/// dolanıp yönünü yitirir; o zaman yalnız tıklanan düz yüz alınır. Arayüzdeki vurguyla (scene.ts `sideOf`) aynı kural.
+pub fn side(m: &Mesh, seeds: &[usize], angle: f32) -> Vec<usize> {
+    let mut hit = vec![false; m.faces.len()];
+    for &s in seeds.iter().filter(|&&s| s < m.faces.len()) {
+        if hit[s] {
+            continue;
+        }
+        let r = color::region(m, &[s], angle);
+        let (mut n, mut a) = ([0.0f64; 3], 0.0f64);
+        for f in (0..r.len()).filter(|&f| r[f]) {
+            let t = m.tri(f);
+            let x = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+            a += len(x) as f64;
+            (0..3).for_each(|k| n[k] += x[k] as f64);
+        }
+        if n.iter().map(|x| x * x).sum::<f64>().sqrt() >= a * 0.5 {
+            hit.iter_mut().zip(r).for_each(|(h, r)| *h |= r);
+        } else {
+            flat(m, s, &mut hit);
+        }
+    }
+    (0..hit.len()).filter(|&f| hit[f]).collect()
+}
+
+/// `seed` ile bağlı, onunla aynı yöne bakan yüzleri işaretler
+fn flat(m: &Mesh, seed: usize, hit: &mut [bool]) {
+    let adj = topo::neighbors(&m.faces);
+    let n = m.face_normal(seed);
+    let mut stack = vec![seed];
+    hit[seed] = true;
+    while let Some(f) = stack.pop() {
+        for &g in adj[f].iter().filter(|&&g| g != topo::NONE) {
+            let g = g as usize;
+            if !hit[g] && dot(m.face_normal(g), n) >= 0.9985 {
+                hit[g] = true;
+                stack.push(g);
+            }
+        }
+    }
 }
 
 fn turn(v: [f32; 3], axis: [f32; 3], sin: f32, cos: f32) -> [f32; 3] {
@@ -153,16 +195,7 @@ pub fn join(m: &Mesh, fa: &[usize], fb: &[usize], moving: &[bool], fill: bool, s
         let (s, o) = (crate::stats::compute(r), crate::stats::compute(m));
         s.open_edges <= o.open_edges && s.non_manifold_edges <= o.non_manifold_edges
     };
-    let place = |gap: f32| {
-        let mut r = m.clone();
-        let (ax, s, c) = between(nb, na.map(|x| -x));
-        let (sin, cos) = spin.to_radians().sin_cos();
-        for (v, _) in r.vertices.iter_mut().zip(moving).filter(|x| *x.1) {
-            let d = turn(turn(sub(*v, cb), ax, s, c), na, sin, cos);
-            *v = [0, 1, 2].map(|k| ca[k] + d[k] + na[k] * gap);
-        }
-        r
-    };
+    let place = |gap: f32| mate(m, moving, (ca, na), (cb, nb), spin, gap);
     if fill {
         let r = stitch(m, &place(0.0).vertices, fa, fb).filter(|r| ok(&r.0)).ok_or("Bu iki yüzeyin çevresi birbirine örülemedi. Aynı biçimde yüzeyler seçin ya da Yanaştır'ı kullanın.")?;
         return Ok((r.0, None));
@@ -176,19 +209,154 @@ pub fn join(m: &Mesh, fa: &[usize], fb: &[usize], moving: &[bool], fill: bool, s
         }
     }
     let near = place(-SEAM);
-    let part = |b: bool| {
-        let mut p = near.clone();
-        p.retain_faces(|f| moving[f[0] as usize] == b);
-        p.compact();
-        p
+    boolean::boolean_any(&part(&near, moving, false), &part(&near, moving, true), Kind::Union)
+}
+
+/// `moving` köşelerini, `b` düzlemi `a`nın karşısına `gap` mm arayla gelecek biçimde taşır
+fn mate(m: &Mesh, moving: &[bool], (ca, na): ([f32; 3], [f32; 3]), (cb, nb): ([f32; 3], [f32; 3]), spin: f32, gap: f32) -> Mesh {
+    let mut r = m.clone();
+    let (ax, s, c) = between(nb, na.map(|x| -x));
+    let (sin, cos) = spin.to_radians().sin_cos();
+    for (v, _) in r.vertices.iter_mut().zip(moving).filter(|x| *x.1) {
+        let d = turn(turn(sub(*v, cb), ax, s, c), na, sin, cos);
+        *v = [0, 1, 2].map(|k| ca[k] + d[k] + na[k] * gap);
+    }
+    r
+}
+
+fn part(m: &Mesh, moving: &[bool], b: bool) -> Mesh {
+    let mut p = m.clone();
+    p.retain_faces(|f| moving[f[0] as usize] == b);
+    p.compact();
+    p
+}
+
+/// Yüzeyde seçilen yuvarlak alan: ortası, dışarı bakan yönü (birim) ve yarıçapı
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Round {
+    pub at: [f32; 3],
+    pub dir: [f32; 3],
+    pub radius: f32,
+}
+
+/// Yuvarlak alanın yüzeye oturuşu
+struct Seat {
+    /// çemberin yüzeye değdiği düzlemin ortası
+    at: [f32; 3],
+    /// yüzeyin bu düzlemin altına en çok indiği yer
+    dip: f32,
+    /// çemberin her yeri yüzeyin üstünde mi
+    whole: bool,
+}
+
+/// `dir`e dik iki eksen; `u` ipucuna en yakın olanı ilk
+fn axes(dir: [f32; 3], u: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let k = dot(u, dir);
+    let a = crate::mesh::normalize([0, 1, 2].map(|i| u[i] - dir[i] * k));
+    (a, cross(dir, a))
+}
+
+/// `dir`e en az paralel eksen
+fn aside(dir: [f32; 3]) -> [f32; 3] {
+    let k = (0..3).min_by(|&a, &b| dir[a].abs().total_cmp(&dir[b].abs())).unwrap();
+    [0, 1, 2].map(|i| (i == k) as u8 as f32)
+}
+
+fn seat(m: &Mesh, own: impl Fn(usize) -> bool, face: usize, c: &Round) -> Seat {
+    // ince levhanın arka yüzü karışmasın: yalnız tıklanan yüzle aynı yana bakanlar
+    let s = if dot(m.face_normal(face), c.dir) < 0.0 { -1.0 } else { 1.0 };
+    let mut near = m.clone();
+    near.face_colors = None;
+    let far = (1.5 * c.radius).powi(2);
+    let mut i = 0;
+    near.retain_faces(|_| {
+        i += 1;
+        own(i - 1) && dot(m.face_normal(i - 1), c.dir) * s > 0.2 && super::refine::dist2(c.at, m.tri(i - 1)) < far
+    });
+    let top = Surface::new(&near);
+    let (u, v) = axes(c.dir, aside(c.dir));
+    let height = |r: f32, k: usize| {
+        let (sin, cos) = (k as f32 / 48.0 * std::f32::consts::TAU).sin_cos();
+        let p = [0, 1, 2].map(|i| c.at[i] + r * (u[i] * cos + v[i] * sin));
+        let d = sub(top.closest(p), p);
+        let h = dot(d, c.dir);
+        // yana kaçan en yakın nokta: çember orada yüzeyin dışına taşıyor
+        (!top.is_empty() && len([0, 1, 2].map(|i| d[i] - c.dir[i] * h)) < 0.05 * c.radius + h.abs()).then_some(h)
     };
-    boolean::boolean_any(&part(false), &part(true), Kind::Union)
+    let rim: Vec<f32> = (0..48).filter_map(|k| height(c.radius, k)).collect();
+    let h = if rim.is_empty() { 0.0 } else { rim.iter().sum::<f32>() / rim.len() as f32 };
+    let low = (0..48).flat_map(|k| [0.0, 0.33, 0.66].map(|r| height(r * c.radius, k))).flatten().chain(rim.iter().copied()).fold(h, f32::min);
+    Seat { at: [0, 1, 2].map(|i| c.at[i] + c.dir[i] * h), dip: h - low, whole: rim.len() == 48 }
+}
+
+/// İki çember arasına örülen kapalı kolon; uçları yüzeylerin içine girer
+fn column(a: ([f32; 3], [f32; 3], f32), b: ([f32; 3], [f32; 3], f32)) -> Option<Mesh> {
+    const N: u32 = 96;
+    let to = crate::mesh::normalize(sub(b.0, a.0));
+    let back = b.1.map(|x| -x);
+    if dot(a.1, to) < 0.2 || dot(back, to) < 0.2 {
+        return None;
+    }
+    let u = axes(to, aside(to)).0;
+    let mut r = Mesh::default();
+    for (c, d, rad) in [a, (b.0, back, b.2)] {
+        let (u, v) = axes(d, u);
+        r.vertices.extend((0..N).map(|k| {
+            let (sin, cos) = (k as f32 / N as f32 * std::f32::consts::TAU).sin_cos();
+            [0, 1, 2].map(|i| c[i] + rad * (u[i] * cos + v[i] * sin))
+        }));
+    }
+    r.vertices.extend([a.0, b.0]);
+    for k in 0..N {
+        let j = (k + 1) % N;
+        r.faces.extend([[k, j, N + j], [k, N + j, N + k], [2 * N, j, k], [2 * N + 1, N + k, N + j]]);
+    }
+    Some(r)
+}
+
+/// Yüzeyin tamamı yerine seçilen yuvarlak alanlardan birleştirir. `fill` değilse ikinci parça, çemberler üst üste gelecek
+/// biçimde taşınır (kavisli yüzey çember genişliğinde değene dek gömülür); `fill` ise çemberlerin arasına kolon örülür.
+/// `faces`: tıklanan yüzler. Diğerleri `join` gibi.
+pub fn join_round(m: &Mesh, faces: [usize; 2], c: [Round; 2], moving: &[bool], fill: bool, spin: f32) -> Result<(Mesh, Option<f32>), String> {
+    if c.iter().any(|c| !(c.radius > 0.05 && c.radius.is_finite() && (len(c.dir) - 1.0).abs() < 0.01) || c.at.iter().any(|x| !x.is_finite())) || faces.iter().any(|&f| f >= m.faces.len()) {
+        return Err("Geçersiz alan".into());
+    }
+    let side = |f: usize| moving[m.faces[f][0] as usize];
+    let [a, b] = [0, 1].map(|i| seat(m, |f| side(f) == side(faces[i]), faces[i], &c[i]));
+    let end = |s: &Seat, at: [f32; 3], dir: [f32; 3], r: f32| ([0, 1, 2].map(|i| at[i] - dir[i] * (s.dip + 2.5 * SEAM)), dir, r);
+    let (near, plug) = if fill {
+        let p = column(end(&a, a.at, c[0].dir, c[0].radius), end(&b, b.at, c[1].dir, c[1].radius));
+        (m.clone(), Some(p.ok_or("Seçilen alanlar birbirine bakmıyor; arası doldurulamaz. Yanaştır'ı kullanın.")?))
+    } else {
+        // çukur ya da pürüzlü yüzeylerin arasında boşluk kalmasın
+        let gap = a.dip.max(b.dip) > 2.0 * SEAM && a.whole && b.whole;
+        let r = c[0].radius.min(c[1].radius);
+        let p = gap.then(|| column(end(&a, a.at, c[0].dir, r), end(&b, a.at, c[0].dir.map(|x| -x), r))).flatten();
+        (mate(m, moving, (a.at, c[0].dir), (b.at, c[1].dir), spin, -SEAM), p)
+    };
+    let mut r = part(&near, moving, false);
+    let mut rebuilt: Option<f32> = None;
+    let mut add = |x: &Mesh| -> Result<(), String> {
+        let (y, h) = boolean::boolean_any(&r, x, Kind::Union)?;
+        r = y;
+        rebuilt = rebuilt.into_iter().chain(h).reduce(f32::max);
+        Ok(())
+    };
+    if let Some(mut p) = plug {
+        let col = m.face_colors.as_ref().map(|x| x[faces[0]]).or(m.colors.as_ref().map(|x| x[m.faces[faces[0]][0] as usize]));
+        p.face_colors = col.map(|x| vec![x; p.faces.len()]);
+        add(&p)?;
+    }
+    if moving.contains(&true) {
+        add(&part(&near, moving, true))?;
+    }
+    Ok((r, rebuilt))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{append, color, shapes, transform};
+    use crate::ops::{append, cut, shapes, transform};
     use crate::stats::compute;
 
     /// Kesilip aynalanmış L parçanın iki yarısı: biri döndürülüp uzağa konmuş
@@ -220,6 +388,96 @@ mod tests {
         // çeyrek dönünce çevreler uymaz: gövdeler kaynaşır
         let s = compute(&join(&m, &fa, &fb, &mv, false, 90.0).unwrap().0);
         assert!(s.watertight && s.shells == 1 && (s.volume - 2400.0).abs() < 3.0, "{s:?}");
+    }
+
+    /// Altı düz kesilmiş küre: kesik kenarı yumuşak (~17°), 30° sınırla alan bütün küreye taşar
+    #[test]
+    fn flat_foot_of_a_ball() {
+        let mut m = shapes::make(shapes::Shape::Sphere, [20.0, 0.0, 0.0], 96).unwrap();
+        let c = m.aabb().center();
+        m.translate(c.map(|x| -x));
+        let h = m.aabb().size()[2];
+        let m = cut::cut(&m, 2, -19.0 * h / 40.0, cut::Keep::Above).unwrap();
+        let foot = (0..m.faces.len()).find(|&f| m.face_normal(f)[2] < -0.9999).unwrap();
+        assert!(color::region(&m, &[foot], 30.0).iter().all(|&x| x), "sınama koşulu: alan taşmalı");
+        let s = side(&m, &[foot], 30.0);
+        let low = m.aabb().min[2];
+        assert!(s.len() > 10 && s.iter().all(|&f| m.tri(f).iter().all(|v| (v[2] - low).abs() < 1e-3)), "{}", s.len());
+        // kenarı belli yüzeyde alan değişmez
+        let (b, _, fa, _) = halves();
+        assert_eq!(side(&b, &fa[..1], 30.0), fa);
+    }
+
+    #[test]
+    fn round_areas() {
+        // yan yana iki kutu, aralarında 10 mm
+        let a = shapes::make(shapes::Shape::Box, [20.0; 3], 4).unwrap();
+        let (lo, s) = (a.aabb().min, 20.0);
+        let mut m = a.clone();
+        let mut b = a.clone();
+        b.translate([30.0, 0.0, 0.0]);
+        append(&mut m, &b);
+        let moving: Vec<bool> = (0..m.vertices.len()).map(|i| i >= a.vertices.len()).collect();
+        let n = a.faces.len();
+        let face = |m: &Mesh, lo: usize, hi: usize, d: [f32; 3]| (lo..hi).max_by(|&x, &y| dot(m.face_normal(x), d).total_cmp(&dot(m.face_normal(y), d))).unwrap();
+        let mid = |x: f32| [lo[0] + x, lo[1] + s / 2.0, lo[2] + s / 2.0];
+        let f = [face(&m, 0, n, [1.0, 0.0, 0.0]), face(&m, n, 2 * n, [-1.0, 0.0, 0.0])];
+        let c = [Round { at: mid(s), dir: [1.0, 0.0, 0.0], radius: 5.0 }, Round { at: mid(30.0), dir: [-1.0, 0.0, 0.0], radius: 5.0 }];
+        // arası: 5 mm yarıçaplı kolon
+        let r = compute(&join_round(&m, f, c, &moving, true, 0.0).unwrap().0);
+        let rod = std::f64::consts::PI * 25.0 * 10.0;
+        assert!(r.watertight && r.shells == 1 && (r.volume as f64 - 16000.0 - rod).abs() < 5.0, "{r:?}");
+        // yanaştır: seçilen yere kayar
+        let mut d = c;
+        d[0].at[1] += 4.0;
+        let r = join_round(&m, f, d, &moving, false, 0.0).unwrap().0;
+        let (q, st) = (r.aabb().size(), compute(&r));
+        assert!(st.watertight && st.shells == 1 && (q[0] - 39.98).abs() < 0.01 && (q[1] - 24.0).abs() < 0.01, "{q:?}");
+        // aynı yöne bakan alanların arası dolmaz
+        let mut e = c;
+        e[1].dir = [1.0, 0.0, 0.0];
+        assert!(join_round(&m, f, e, &moving, true, 0.0).is_err());
+        // küre, 5 mm yarıçaplı çemberle değene dek gömülür: 20 - √(20² - 5²) = 0,635
+        let mut ball = shapes::make(shapes::Shape::Sphere, [40.0, 0.0, 0.0], 128).unwrap();
+        let k = ball.aabb().center();
+        ball.translate([100.0 - k[0], -k[1], -k[2]]);
+        let big = ball.aabb().size()[0] / 2.0;
+        let mut m = a.clone();
+        append(&mut m, &ball);
+        let moving: Vec<bool> = (0..m.vertices.len()).map(|i| i >= a.vertices.len()).collect();
+        let g = face(&m, n, m.faces.len(), [-1.0, 0.0, 0.0]);
+        let r = join_round(&m, [f[0], g], [c[0], Round { at: [100.0 - big, 0.0, 0.0], dir: [-1.0, 0.0, 0.0], radius: 5.0 }], &moving, false, 0.0).unwrap().0;
+        let sink = big - (big * big - 25.0).sqrt();
+        let (q, st) = (r.aabb().size(), compute(&r));
+        assert!(st.watertight && st.shells == 1 && (q[0] - (s + 2.0 * big - sink)).abs() < 0.1, "{q:?} {sink}");
+    }
+
+    /// Kullanıcı modeli: `JOIN_FILE=…/cup.3mf`
+    #[test]
+    #[ignore]
+    fn cup_ball_joins() {
+        let m = crate::io::load(std::path::Path::new(&std::env::var("JOIN_FILE").unwrap())).unwrap();
+        let label = crate::stats::shell_labels(&m);
+        let of = |f: usize| label[m.faces[f][0] as usize];
+        let area = |f: usize| {
+            let t = m.tri(f);
+            len(cross(sub(t[1], t[0]), sub(t[2], t[0]))) / 2.0
+        };
+        // küre: en küçük büyük kabuk; tabanı ve öteki parçaların tabanı
+        let mut count: HashMap<_, usize> = HashMap::new();
+        (0..m.faces.len()).for_each(|f| *count.entry(of(f)).or_default() += 1);
+        let ball = *count.iter().filter(|x| *x.1 > 50_000).min_by_key(|x| x.1).unwrap().0;
+        let big = |b: bool| (0..m.faces.len()).filter(|&f| (of(f) == ball) == b && m.face_normal(f)[2] < -0.9999).max_by(|&x, &y| area(x).total_cmp(&area(y))).unwrap();
+        let (fa, fb) = (side(&m, &[big(false)], 30.0), side(&m, &[big(true)], 30.0));
+        let sum = |s: &[usize]| s.iter().map(|&f| area(f)).sum::<f32>();
+        println!("taban {} yüz {:.0} mm², küre {} yüz {:.0} mm²", fa.len(), sum(&fa), fb.len(), sum(&fb));
+        assert!((sum(&fb) - 1873.0).abs() < 5.0);
+        let moving: Vec<bool> = label.iter().map(|&l| l == ball).collect();
+        let t = std::time::Instant::now();
+        let (r, rebuilt) = join(&m, &fa, &fb, &moving, false, 0.0).unwrap();
+        let (s, o) = (compute(&r), compute(&m));
+        println!("{:?} {rebuilt:?} kabuk {} -> {}", t.elapsed(), o.shells, s.shells);
+        assert!(s.shells < o.shells);
     }
 
     #[test]

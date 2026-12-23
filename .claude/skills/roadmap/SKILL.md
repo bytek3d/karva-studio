@@ -21,6 +21,7 @@ Durum: 1–3. aşamalar bitti (2026-12-21). Depo: github.com/bytek3d/karva-studi
 - [ ] Katmanlar oturumluktur (dosyaya yazılmaz); sıralama yok; sonradan ayar değiştirme yalnız eklenen yazı ve şekillerde var.
 
 - [ ] Yüzeyden birleştir kullanıcının kendi iki yarısıyla denenmedi (`kapak-1.stl` kesilip aynalanarak denendi). Kalınlaştırma kendini kesen taramada bütün yüzeyi ~0,3 mm ızgarayla baştan örer.
+- [ ] `JoinFaces` yüz numaraları `layers.rs` `faces_of`ta yok: önceki katman kapatılınca birleştirme yanlış yüze gidebilir (eski projeleri bozmadan eklenmeli).
 - [ ] Asistanda Claude: kullanıcı "Giriş yap" ile girdikten sonra gerçek yanıtla denenecek.
 
 ## 2. Bilinen küçük sorunlar
@@ -77,3 +78,4 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-22 (4): düğümlü (manifold olmayan) kenar onarımı, ince duvarı kalınlaştırma, yüzeyden birleştirme, SVG / çizim aracı (tek parça), 30 hazır çizim (çiçek, böcek…), 9 örgü/zincir/halka deseni, dosya yolunu kopyalama, asistanda kurulu bütün ajanlar.
 - 2026-12-22: 0.2.1 yeni depoya yüklendi, CI'da eksik örnek dosya yüzünden düştü, Release çıkmadı; 0.2.2 düzeltti ve ByTEK yapımcı bilgisini ekledi (yukarıdaki 2026-12-22 işlerinin tamamı).
 - 2026-12-22 (5): ters yüzlü dosyada canlı desen ve doğru yönde kabartma, kesme düzleminde dereceli halkalar, Bambu tarzı Yüzeyden yatır. Ad "Karva Studio" oldu (0.2.2 bu adla ve yeni ikonla çıkar); kurulum eski "3D Craftora" kopyasını `hooks.nsh` PREINSTALL ile kaldırır, gerçek kurulumda denenmedi.
+- 2026-12-23: yüzeyden birleştirmede yumuşak kenarlı düz taban seçilebiliyor (`cup.3mf`), yuvarlak alan (çap, yüzeyin ortasına oturtma). Yuvarlak alanla "Arayı doldur" yalnız testte denendi.

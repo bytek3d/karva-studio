@@ -71,7 +71,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Hazır çizimler `lib/motifs.ts` (100×100 SVG; koyu yüksek, beyaz alçak). Hem Yüzey deseni "Çizim" sekmesinde (`s.id` = `motif:<id>`) hem SVG / çizim aracında çıkar; yeni çizim yalnız `LIST`e eklenir. Örgü/zincir/halka desenleri `patterns.ts` `braid` grubunda, `tube` telin yuvarlak kesiti.
 - SVG / çizim (`svgPart`, `PartTools.tsx` `SvgPart`): `drawSvg(svg, {px: 900, flat: true})` (beyaz dışındaki her renk yüksek) → `lib/trace.ts` `trace` (sınır çizgileri, mm) → yazı gibi `glyphs`li `Part` (`drawing: true`). Yüklenen SVG'ler desenlerle ortak (`patternSvgs`).
 - İnce duvar: `InspectTools.tsx` `Thickness` hem `thickness` (Giriş) hem `thicken` (Ağ ve onarım) aracıdır. Aynı aracı iki sekmeye aynı `id` ile koyma: seçilince ilk sekmeye atlar.
-- Yüzeyden birleştir: `OptionsPanel.tsx` `JoinFaces`; `faces` tıklama sırasıyla gider.
+- Yüzeyden birleştir: `OptionsPanel.tsx` `JoinFaces`; `faces` tıklama sırasıyla gider. Tüm yüzey `scene.sideOf`; yuvarlak alan `scene.roundAt` (çap, [ ] tuşları, "Yüzeyin ortasına oturt") + `setRounds` ile gösterilir.
 - Model iki yüzlü çizilir; üstüne çizilen her katman (desen, seçim) da `DoubleSide` olmalı, yoksa yüzleri ters duran dosyada görünmez. Yüz yönüne bağlı işlemden önce çekirdekte `repair::face_outward`.
 - Yüzeyden yatır (`LayFlat`): `restFaces` → `setInteraction({kind:"rest", list, onPick})`, saydam ovaller `scene.showRests`. Eğri bir yüzeye yatırma sağ tık menüsünde (`layFlatFace`).
 - Yapımcı bilgisi: ByTEK. Durum çubuğu ve Ayarlar altı (`MakerLogo`, `ui.tsx`; `src/assets/bytek-{dark,light}.png`, temaya göre `index.css` seçer); exe'de `tauri.conf.json` `publisher`/`copyright`, `Cargo.toml` `authors`, `LICENSE` ilk satır, README "Yapımcı".

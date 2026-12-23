@@ -3,7 +3,7 @@ import { cornerFrame, Outline } from "./outline";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { wrapTables, type WrapTables } from "./wrap";
-import type { MeshBuffers, PartPlace, PatternMap, Rest } from "./api";
+import type { MeshBuffers, PartPlace, PatternMap, Rest, RoundArea } from "./api";
 import { selectLimit } from "./limits";
 import { RotateGizmo } from "./rotateGizmo";
 import { CLAY_GLSL, clayAxis, clayFaces, clayGeometry, type ClayKind, type Grip } from "./clay";
@@ -718,6 +718,8 @@ export class SceneView {
   /** Uygulanmamış işlemin sonucu: modelin yerinde görünür, seçim ve fare özgün modelde kalır */
   private relief: THREE.Mesh | null = null;
   setRelief(b: MeshBuffers | null) {
+    // önizlemede parça yer değiştirir: seçilen yuvarlaklar havada kalmasın
+    this.rounds.visible = !b;
     if (this.relief) {
       this.scene.remove(this.relief);
       this.relief.geometry.dispose();
@@ -1801,7 +1803,121 @@ export class SceneView {
     if (edge !== undefined) this.lastRegion = { b, edge, faces: region };
     return region;
   }
-  private lastRegion: { b: MeshBuffers; edge: number; faces: Set<number> } | null = null;
+  private lastRegion: { b: MeshBuffers; edge: number; faces: Set<number>; /** `sideOf`: belli bir yöne bakıyor mu */ oneWay?: boolean } | null = null;
+
+  /**
+   * Birleştirilecek yüzey: `regionOf` ile aynı alan; alan gövdeyi dolanıp yönünü yitiriyorsa yalnız tıklanan düz yüz
+   * (arka uçtaki join::side ile aynı kural).
+   */
+  sideOf(face: number, edge: number): Set<number> {
+    const region = this.regionOf(face, edge);
+    const last = this.lastRegion;
+    if (last?.faces !== region) return region;
+    if (last.oneWay === undefined) {
+      const { positions: P, indices: I } = this.buffers!;
+      const [a, u, v, sum] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      let area = 0;
+      for (const f of region) {
+        a.fromArray(P, I[f * 3] * 3);
+        u.fromArray(P, I[f * 3 + 1] * 3).sub(a);
+        v.fromArray(P, I[f * 3 + 2] * 3).sub(a);
+        u.cross(v);
+        area += u.length();
+        sum.add(u);
+      }
+      last.oneWay = sum.length() >= area * 0.5;
+    }
+    return last.oneWay ? region : this.regionOf(face);
+  }
+
+  private middles = new WeakMap<Set<number>, { at: THREE.Vector3; dir: THREE.Vector3 }>();
+
+  /** Tıklanan yerdeki yuvarlak alan; `edge` verilirse tıklanan yüzeyin (`sideOf`) ortasına oturur */
+  roundAt(h: Hit, radius: number, edge?: number): RoundArea {
+    const { positions: P, indices: I } = this.buffers!;
+    const t = new THREE.Triangle();
+    const c = new THREE.Vector3();
+    const load = (f: number) => {
+      t.a.fromArray(P, I[f * 3] * 3);
+      t.b.fromArray(P, I[f * 3 + 1] * 3);
+      t.c.fromArray(P, I[f * 3 + 2] * 3);
+      return t;
+    };
+    const dir = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    let at = h.point;
+    if (edge === undefined) {
+      // dev üçgen küçüklerin yönünü ezmesin: ağırlık en çok çemberin alanı
+      const most = Math.PI * radius * radius;
+      const from = this.topology()?.normal(h.face, new THREE.Vector3());
+      for (const f of this.topology()?.blob(h.face, h.point, radius) ?? []) {
+        load(f).getNormal(n);
+        if (n.dot(from!) > 0) dir.addScaledVector(n, Math.min(most, t.getArea()));
+      }
+    } else {
+      const side = this.sideOf(h.face, edge);
+      let mid = this.middles.get(side);
+      if (!mid) {
+        mid = { at: new THREE.Vector3(), dir: new THREE.Vector3() };
+        let area = 0;
+        for (const f of side) {
+          const a = load(f).getArea();
+          area += a;
+          mid.at.addScaledVector(t.getMidpoint(c), a);
+          mid.dir.addScaledVector(t.getNormal(n), a);
+        }
+        mid.at.divideScalar(area || 1);
+        mid.dir.normalize();
+        // kavisli yüzeyde ağırlık merkezi yüzeyin dışında kalır: yönü boyunca yüzeye indirilir
+        let near = Infinity;
+        const q = new THREE.Vector3();
+        for (const f of side) {
+          load(f).closestPointToPoint(mid.at, c);
+          const d = c.distanceToSquared(mid.at);
+          if (d < near) {
+            near = d;
+            q.copy(c);
+          }
+        }
+        if (near < Infinity) mid.at.addScaledVector(mid.dir, q.sub(mid.at).dot(mid.dir));
+        this.middles.set(side, mid);
+      }
+      at = mid.at;
+      dir.copy(mid.dir);
+    }
+    if (dir.lengthSq() < 1e-12) dir.copy(h.normal);
+    dir.normalize();
+    // yüzleri ters duran dosyada da dışarı baksın
+    if (dir.dot(h.normal) < 0) dir.negate();
+    return { at: at.toArray(), dir: dir.toArray(), radius };
+  }
+
+  private rounds = new THREE.Group();
+  /** Yuvarlak alanları gösterir; `hover` farenin altındaki (soluk) */
+  setRounds(list: RoundArea[], hover: RoundArea | null = null) {
+    for (const o of this.rounds.children as THREE.Mesh[]) {
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
+    this.rounds.clear();
+    this.scene.add(this.rounds);
+    for (const r of hover ? [...list, hover] : list) {
+      const at = new THREE.Vector3(...r.at).addScaledVector(new THREE.Vector3(...r.dir), r.radius * 0.02);
+      const add = (g: THREE.BufferGeometry, opacity: number, order: number) => {
+        const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1fa463, transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+        o.position.copy(at);
+        o.lookAt(at.clone().add(new THREE.Vector3(...r.dir)));
+        o.scale.setScalar(r.radius);
+        o.renderOrder = order;
+        this.rounds.add(o);
+      };
+      // model yeşil olsa da seçilsin: beyaz çerçeve
+      add(new THREE.CircleGeometry(1, 64), r === hover ? 0.2 : 0.5, 9);
+      add(new THREE.RingGeometry(0.94, 1, 64), r === hover ? 0.6 : 1, 10);
+      ((this.rounds.children[this.rounds.children.length - 1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(0xffffff);
+    }
+    this.dirty = true;
+  }
 
   private facesGeometry(faces: Set<number>): THREE.BufferGeometry {
     const { positions: P, indices: I } = this.buffers!;

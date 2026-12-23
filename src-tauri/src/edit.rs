@@ -1,6 +1,6 @@
 //! Düzenleme işlemleri: arayüzden gelen istek -> mesh-core ops. Geri al/yinele belgede tutulur.
 
-use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, heal, hollow, imprint, pattern, remesh, repair, scan, sculpt, shapes, smooth, text, thicken, transform, wrap};
+use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, heal, hollow, imprint, join, pattern, remesh, repair, scan, sculpt, shapes, smooth, text, thicken, transform, wrap};
 use mesh_core::Mesh;
 use serde::{Deserialize, Serialize};
 
@@ -43,8 +43,9 @@ pub enum EditOp {
     Boolean { kind: boolean::Kind, a: usize, b: Option<usize>, #[serde(default)] keep: bool },
     /// İnce duvarları en az `min` mm yapar
     Thicken { min: f32, #[serde(default)] soft: bool },
-    /// İki parçayı seçilen yüzeylerinden birleştirir: ilk yüzün parçası yerinde kalır. `faces`, `angle`: FillRegion gibi
-    JoinFaces { faces: Vec<usize>, angle: f32, #[serde(default)] fill: bool, #[serde(default)] spin: f32 },
+    /// İki parçayı seçilen yüzeylerinden birleştirir: ilk yüzün parçası yerinde kalır. `faces`, `angle`: FillRegion gibi.
+    /// `rounds` doluysa yüzeyin tamamı yerine, `faces` sırasıyla bu yuvarlak alanlar birleşir
+    JoinFaces { faces: Vec<usize>, angle: f32, #[serde(default)] fill: bool, #[serde(default)] spin: f32, #[serde(default)] rounds: Vec<join::Round> },
     PushPull { face: usize, distance: f32 },
     Sculpt { points: Vec<[f32; 3]>, radius: f32, strength: f32, brush: sculpt::Brush },
     /// hamur gibi çekme, bükme, burma, şişirme
@@ -360,7 +361,7 @@ mod tests {
                 {"op":"sculpt","points":[[0,0,0]],"radius":2,"strength":0.5,"brush":"grab"},
                 {"op":"clay","kind":"bend","at":[0,0,0],"center":[0,0,0],"axis":[0,0,1],"radius":5,"drag":[1,0,0],"linked":true},
                 {"op":"region","ranges":[[4,2]],"action":{"kind":"extrude","distance":2,"straight":true}},{"op":"region","ranges":[[0,1]],"action":{"kind":"heal"}},
-                {"op":"healAll","angle":30},{"op":"closeHole","point":[0,0,0],"flat":false},{"op":"remesh","edge":1},{"op":"solidify","detail":0.5,"offset":0},{"op":"thicken","min":2,"soft":true},{"op":"joinFaces","faces":[0,9],"angle":20},{"op":"reconstruct","kind":"flat","detail":0,"smooth":1,"clean":true,"base":2},
+                {"op":"healAll","angle":30},{"op":"closeHole","point":[0,0,0],"flat":false},{"op":"remesh","edge":1},{"op":"solidify","detail":0.5,"offset":0},{"op":"thicken","min":2,"soft":true},{"op":"joinFaces","faces":[0,9],"angle":20},{"op":"joinFaces","faces":[0,9],"angle":20,"rounds":[{"at":[0,0,0],"dir":[0,0,1],"radius":2}]},{"op":"reconstruct","kind":"flat","detail":0,"smooth":1,"clean":true,"base":2},
                 {"op":"addShape","shape":"torus","size":[20,5,0],"sides":64,"name":"Halka"},
                 {"op":"addShape","shape":null,"glyphs":[[[[0,0],[1,0],[0,1]]]],"size":[0,0,2],"sides":0,"name":"Yazı","mode":"cut","color":[1,2,3,255],
                  "place":{"point":[0,0,0],"rot":[[1,0,0],[0,1,0],[0,0,1]],"base":[0,0,-1]}},
@@ -368,7 +369,7 @@ mod tests {
                  "mapping":{"kind":"cylinder","center":[0,0],"radius":4},"keepEdges":true,"skipBase":true}},{"op":"deform","kind":"twist","amount":90}]"#,
         )
         .unwrap();
-        assert_eq!(ops.len(), 27);
+        assert_eq!(ops.len(), 28);
         assert!(matches!(ops[4], EditOp::Cut { keep: cut::Keep::Both, .. }));
     }
 }

@@ -180,6 +180,12 @@ export const assistantStop = () => invoke<void>("assistant_stop");
 
 export type Rgba = [number, number, number, number];
 export type Vec3 = [number, number, number];
+/** Yüzeyde yuvarlak alan: ortası, dışarı bakan yönü, yarıçapı */
+export interface RoundArea {
+  at: Vec3;
+  dir: Vec3;
+  radius: number;
+}
 
 export type SculptBrush = "raise" | "carve" | "flatten" | "smooth" | "grab";
 
@@ -248,7 +254,7 @@ export type EditOp =
   | { op: "remesh"; edge: number }
   | { op: "solidify"; detail: number; offset: number }
   | { op: "thicken"; min: number; soft: boolean }
-  | { op: "joinFaces"; faces: number[]; angle: number; fill: boolean; spin: number }
+  | { op: "joinFaces"; faces: number[]; angle: number; fill: boolean; spin: number; /** yüzeyin tamamı yerine, `faces` sırasıyla yuvarlak alanlar */ rounds?: RoundArea[] }
   /** nokta bulutundan katı; `detail` 0: nokta sıklığına göre */
   | { op: "reconstruct"; kind: "closed" | "flat" | "relief"; detail: number; smooth: number; clean: boolean; base: number }
   | ({ op: "addShape" } & Part)

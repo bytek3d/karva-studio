@@ -590,23 +590,56 @@ function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
   const [areas, setAreas] = useState<{ seed: number; faces: Set<number> }[]>([]);
   const [fill, setFill] = useState(false);
   const [spin, setSpin] = useState(0);
-  useEffect(() => setAreas([]), [stats]);
+  const [round, setRound] = useState(false);
+  const [dia, setDia] = useState(10);
+  const [center, setCenter] = useState(true);
+  /** yuvarlak alanda tıklanan yerler: ilki yerinde kalan parçada */
+  const [spots, setSpots] = useState<Hit[]>([]);
   useEffect(() => {
+    setAreas([]);
+    setSpots([]);
+  }, [stats]);
+  const biggest = Math.max(1, ...dimsOf(stats));
+  useBrushKeys(setDia, 0.5, biggest);
+  const at = center ? edge : undefined;
+  useEffect(() => {
+    if (!round) return;
     const v = view();
-    setAreas((a) => a.map(({ seed }) => ({ seed, faces: v!.regionOf(seed, edge) })));
+    if (!v) return;
+    const areas = () => spots.map((h) => v.roundAt(h, dia / 2, at));
+    v.setRounds(areas());
+    v.setInteraction({
+      kind: "pick",
+      onHover: (h) => v.setRounds(areas(), h && v.roundAt(h, dia / 2, at)),
+      onPick: (h) => {
+        const p = new THREE.Vector3(...v.roundAt(h, dia / 2, at).at);
+        const on = areas().findIndex((r) => p.distanceTo(new THREE.Vector3(...r.at)) < (center ? 1e-3 : dia / 2));
+        setSpots(on >= 0 ? spots.filter((_, i) => i !== on) : [...spots.slice(0, 1), h]);
+      },
+    });
+    return () => {
+      v.setInteraction(null);
+      v.setRounds([]);
+    };
+  }, [round, spots, dia, at, center, view]);
+  useEffect(() => {
+    if (round) return;
+    const v = view();
+    setAreas((a) => a.map(({ seed }) => ({ seed, faces: v!.sideOf(seed, edge) })));
     v?.setInteraction({
       kind: "pick",
       highlight: true,
-      edge,
-      onPick: (h) => setAreas((a) => (a.some((x) => x.faces.has(h.face)) ? a.filter((x) => !x.faces.has(h.face)) : [...a, { seed: h.face, faces: v.regionOf(h.face, edge) }])),
+      area: (h) => v.sideOf(h.face, edge),
+      onPick: (h) => setAreas((a) => (a.some((x) => x.faces.has(h.face)) ? a.filter((x) => !x.faces.has(h.face)) : [...a, { seed: h.face, faces: v.sideOf(h.face, edge) }])),
     });
     return () => v?.setInteraction(null);
-  }, [edge, view]);
+  }, [round, edge, view]);
   useEffect(() => {
     const all = new Set<number>();
-    for (const a of areas) for (const f of a.faces) all.add(f);
+    if (!round) for (const a of areas) for (const f of a.faces) all.add(f);
     view()?.setPicked(all);
-  }, [areas, view]);
+  }, [round, areas, view]);
+  const count = round ? spots.length : areas.length;
   useEffect(() => () => view()?.setPicked(null), [view]);
   return (
     <>
@@ -618,25 +651,43 @@ function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
         ]}
         onChange={(v) => setFill(v === 1)}
       />
-      <EdgeAngle value={edge} onChange={setEdge} />
+      <Seg
+        value={round ? 1 : 0}
+        options={[
+          { v: 0, label: t.joinWhole },
+          { v: 1, label: t.joinRound },
+        ]}
+        onChange={(v) => setRound(v === 1)}
+      />
+      {round && (
+        <>
+          <Field label={t.optDiameter}>
+            <Num label={t.optDiameter} value={+dia.toFixed(2)} def={10} step={1} onChange={(v) => setDia(Math.min(biggest, Math.max(0.5, v)))} />
+          </Field>
+          <Check label={t.joinCenter} value={center} def={true} onChange={setCenter} />
+        </>
+      )}
+      {(!round || center) && <EdgeAngle value={edge} onChange={setEdge} />}
       {!fill && (
         <Field label={t.partSpin}>
           <Num label={t.partSpin} value={spin} def={0} step={15} onChange={setSpin} />
         </Field>
       )}
       <div className="flex w-full items-center justify-between text-[12px]">
-        {fmt(t.joinCount, { n: areas.length })}
-        <SmallBtn disabled={!areas.length} onClick={() => setAreas([])}>
+        {fmt(t.joinCount, { n: count })}
+        <SmallBtn disabled={!count} onClick={() => (round ? setSpots([]) : setAreas([]))}>
           {t.measClear}
         </SmallBtn>
       </div>
       <Apply
-        disabled={busy || areas.length < 2}
+        disabled={busy || count < 2}
         onClick={async () => {
-          if (await run({ op: "joinFaces", faces: areas.map((a) => a.seed), angle: edge, fill, spin: fill ? 0 : spin })) done();
+          const v = view();
+          const pick = round && v ? { faces: spots.map((h) => h.face), rounds: spots.map((h) => v.roundAt(h, dia / 2, at)) } : { faces: areas.map((a) => a.seed) };
+          if (await run({ op: "joinFaces", ...pick, angle: edge, fill, spin: fill ? 0 : spin })) done();
         }}
       />
-      <Hint>{areas.length < 2 ? (areas.length ? t.hintJoin2 : t.hintJoin1) : fill ? t.hintJoinFill : t.hintJoinMove}</Hint>
+      <Hint>{count < 2 ? (count ? t.hintJoin2 : t.hintJoin1) : round ? (fill ? t.hintJoinRoundFill : t.hintJoinRoundMove) : fill ? t.hintJoinFill : t.hintJoinMove}</Hint>
     </>
   );
 }

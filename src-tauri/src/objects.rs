@@ -1,7 +1,7 @@
 //! Tabladaki modeller. İşlem seçili modele, seçim yoksa hepsine uygulanır; yüz numaraları birleşik ağa göredir.
 
 use crate::edit::{self, EditOp, OpReport, PartMode, RegionAction};
-use mesh_core::ops::{append, arrange, boolean, color, join, cut::Keep, heal, repair};
+use mesh_core::ops::{append, arrange, boolean, join, cut::Keep, heal, repair};
 use mesh_core::stats::{self, MeshStats};
 use mesh_core::Mesh;
 use serde::Serialize;
@@ -239,7 +239,7 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             select = None;
             OpReport { count: Some(joined), rebuilt, ..Default::default() }
         }
-        EditOp::JoinFaces { faces, angle, fill, spin } => {
+        EditOp::JoinFaces { faces, angle, fill, spin, rounds } => {
             let at = faces.iter().map(|&f| locate(objs, f)).collect::<Result<Vec<_>, _>>()?;
             let a = at.first().ok_or("Önce iki parçada birer yüzey seçin")?.0;
             let other = at.iter().map(|x| x.0).find(|&i| i != a);
@@ -268,12 +268,18 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
                     None => return Err("İkinci parçada da bir yüzey seçin".into()),
                 }
             };
-            let grow = |seeds: &[usize]| -> Vec<usize> { color::region(&m, seeds, *angle).iter().enumerate().filter(|x| *x.1).map(|x| x.0).collect() };
-            let (fa, fb) = (grow(&first), grow(&second));
-            if fa.iter().any(|f| fb.binary_search(f).is_ok()) {
-                return Err("İki seçim aynı yüzey".into());
-            }
-            let (r, rebuilt) = join::join(&m, &fa, &fb, &moving, *fill, *spin)?;
+            let (r, rebuilt) = match rounds[..] {
+                [] => {
+                    let (fa, fb) = (join::side(&m, &first, *angle), join::side(&m, &second, *angle));
+                    if fa.iter().any(|f| fb.binary_search(f).is_ok()) {
+                        return Err("İki seçim aynı yüzey".into());
+                    }
+                    join::join(&m, &fa, &fb, &moving, *fill, *spin)?
+                }
+                // `first` ve `second` tıklama sırasını korur: birer yüz varsa sıra `rounds` ile aynıdır
+                [ca, cb] if first.len() == 1 && second.len() == 1 => join::join_round(&m, [first[0], second[0]], [ca, cb], &moving, *fill, *spin)?,
+                _ => return Err("İki parçada birer yuvarlak alan seçin".into()),
+            };
             let before = m.faces.len();
             let after = r.faces.len();
             objs[a].set(r);
@@ -562,6 +568,17 @@ mod tests {
         let q = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
         let faces = q.iter().flat_map(|q: &[u32; 4]| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).collect();
         Object::new("k".into(), Mesh::new((0..8).map(v).collect(), faces))
+    }
+
+    #[test]
+    fn round_join_spans_objects() {
+        let join = |fill: bool| op(&format!(r#"{{"op":"joinFaces","faces":[10,20],"angle":30,"fill":{fill},"rounds":[{{"at":[10,5,5],"dir":[1,0,0],"radius":2}},{{"at":[20,5,5],"dir":[-1,0,0],"radius":2}}]}}"#));
+        let mut o = vec![cube(10.0, 0.0), cube(10.0, 20.0)];
+        apply(&mut o, &join(true), None).unwrap();
+        assert!(o.len() == 1 && o[0].stats.watertight && vols(&o)[0] > 2120 && vols(&o)[0] < 2130, "{:?}", vols(&o));
+        let mut o = vec![cube(10.0, 0.0), cube(10.0, 20.0)];
+        apply(&mut o, &join(false), None).unwrap();
+        assert!(o.len() == 1 && o[0].stats.watertight && (o[0].stats.aabb.size()[0] - 19.98).abs() < 0.01);
     }
 
     fn op(s: &str) -> EditOp {
