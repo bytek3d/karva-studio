@@ -142,7 +142,7 @@ fn pref(name: &str) -> Option<String> {
 }
 
 /// Uygulamadaki dil; uygulama hiç açılmadıysa sistemin dili
-fn turkish() -> bool {
+pub(super) fn turkish() -> bool {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetUserDefaultUILanguage() -> u16;
@@ -378,7 +378,7 @@ fn blend(dst: &mut u32, src: u32) {
     *dst = (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-fn fill_round(px: &mut [u32], pw: i32, r: RECT, rad: f32, rgb: [u32; 3], alpha: u32) {
+pub(super) fn fill_round(px: &mut [u32], pw: i32, r: RECT, rad: f32, rgb: [u32; 3], alpha: u32) {
     for y in r.top..r.bottom {
         for x in r.left..r.right {
             let dx = (r.left as f32 + rad - x as f32 - 0.5).max(x as f32 + 0.5 - (r.right as f32 - rad)).max(0.0);
@@ -394,7 +394,7 @@ fn fill_round(px: &mut [u32], pw: i32, r: RECT, rad: f32, rgb: [u32; 3], alpha: 
 }
 
 /// Metni ayrı tamponda beyaz çizer, parlaklığı alfa yapıp panele bindirir
-fn text(px: &mut [u32], pw: i32, r: RECT, t: &str, font_px: i32, bold: bool, gray: u32, flags: DRAW_TEXT_FORMAT) {
+pub(super) fn text(px: &mut [u32], pw: i32, r: RECT, t: &str, font_px: i32, bold: bool, gray: u32, flags: DRAW_TEXT_FORMAT) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     if w <= 0 || h <= 0 || t.is_empty() {
         return;

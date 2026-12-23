@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 pub mod hover;
 #[cfg(windows)]
+pub mod splash;
+#[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use self::windows::{cleanup, set, set_lang, startup, status};

@@ -95,5 +95,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - README İngilizcedir, Türkçesi `README.tr.md`; ikisi birlikte güncellenir. Görüntüler `docs/images/{en,tr}-*.png`, uygulama 1360×860'ta `--lang=en-US|tr-TR` ile açılıp alınır.
 
 ## Açılış (2026-12-23)
-- Beyaz ekran olmasın: `index.html` `.boot` açılış görüntüsü (React ilk çizimde siler), `public/theme.js` temayı ilk çizimden önce koyar. Pencereyi `lib.rs` `setup` kurar (`tauri.conf.json` `create: false`): gizli kurulur, arka plan ve pencere teması `light_theme()`den gelir, sonra gösterilir. Hemen gösterilirse ilk kare beyaz çıkar.
-- Tema değişince `api.setTheme` → `%LOCALAPPDATA%/KarvaStudio/karva-theme` (denemede `KARVA_DATA` klasörü) ve başlık çubuğu. `--color-bg` değişirse `lib.rs`teki iki rengi de değiştir.
+- Windows: `integration/splash.rs` WebView2'yi beklemeden (~30 ms) hareketli "Yükleniyor" penceresi çizer (GDI, ayrı iş parçacığı, dili `hover::turkish`). Ana pencere gizli kurulur; arayüz ilk çizimde `ui_ready` çağırınca `reveal` onu gösterir, açılış penceresini kapatır. Haber gelmezse 8 sn sonra yine gösterilir. Kalan süre WebView2'nin kendi başlangıcıdır.
+- `index.html` `.boot` ve `public/theme.js` (tema ilk çizimden önce) diğer sistemler ve gecikme için durur; pencereyi `lib.rs` `setup` kurar (`tauri.conf.json` `create: false`), arka plan ve pencere teması `light_theme()`den gelir.
+- Tema değişince `api.setTheme` → `%LOCALAPPDATA%/KarvaStudio/karva-theme` (denemede `KARVA_DATA` klasörü) ve başlık çubuğu. `--color-*` değişirse `lib.rs` ve `splash.rs`teki renkleri de değiştir.
+- Boyut: `fast-release` exe'si yayın derlemesinden ~2 MB büyüktür (18,7 / 16,7 MB); boyutu yayın derlemesinde karşılaştır.

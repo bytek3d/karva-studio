@@ -20,7 +20,7 @@ use mesh_core::stats::MeshStats;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::ipc::Response;
-use tauri::State;
+use tauri::{Manager, State};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -199,6 +199,40 @@ fn light_theme() -> bool {
 /// Başlık çubuğu ve sayfa çizilmeden önceki boş görüntü sistemin değil uygulamanın temasında olsun
 fn window_theme(light: bool) -> tauri::Theme {
     if light { tauri::Theme::Light } else { tauri::Theme::Dark }
+}
+
+/// Windows'ta pencere arayüz hazır olunca (`ui_ready`) gösterilir, o ana dek açılış penceresi durur.
+/// Arayüz haber vermezse yine de açılır. Diğer sistemlerde gizli sayfa bekletilebildiği için hemen gösterilir.
+fn first_show(app: &tauri::AppHandle) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    if cfg!(windows) {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            reveal(&w);
+        });
+    } else {
+        let _ = w.show();
+    }
+}
+
+fn reveal(w: &tauri::WebviewWindow) {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let _ = w.show();
+        let _ = w.set_focus();
+        // sayfanın ilk karesi ekrana gelsin, sonra kapansın
+        #[cfg(windows)]
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            integration::splash::close();
+        });
+    });
+}
+
+/// Arayüzün ilk çizimi bitti
+#[tauri::command]
+fn ui_ready(window: tauri::WebviewWindow) {
+    reveal(&window);
 }
 
 #[tauri::command]
@@ -460,7 +494,7 @@ mod tests {
         let known = include_str!("../../src/lib/errors.ts");
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         // kendi iki dilli metinleri olanlar
-        let own = ["hover.rs", "crash.rs", "main.rs"];
+        let own = ["hover.rs", "splash.rs", "crash.rs", "main.rs"];
         let (mut dirs, mut missing, mut seen) = (vec![root.join("src"), root.join("../crates/mesh-core/src")], Vec::new(), 0);
         while let Some(d) = dirs.pop() {
             for e in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {
@@ -603,6 +637,8 @@ pub fn run() {
         std::process::exit(code);
     }
     crash::init(true);
+    #[cfg(windows)]
+    integration::splash::open(light_theme());
     // deneme koşusu kullanıcının verisini taşımasın
     if std::env::var_os("KARVA_NO_INTEGRATION").is_none() && ui_data_base().is_some_and(|b| migrate_ui_data(&b)) {
         crash::log("arayüz verisi yeni ada taşındı");
@@ -638,7 +674,8 @@ pub fn run() {
             let conf = app.config().app.windows[0].clone();
             let light = light_theme();
             let c = if light { Color(0xec, 0xee, 0xf0, 255) } else { Color(0x1c, 0x1d, 0x20, 255) };
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?.background_color(c).theme(Some(window_theme(light))).visible(false).build()?.show()?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?.background_color(c).theme(Some(window_theme(light))).visible(false).build()?;
+            first_show(app.handle());
             crash::log("pencere kuruldu");
             // exe taşındıysa kayıtları düzelt, önizleme ajanını başlat (arka planda)
             // deneme sırasında kurulu kopyanın kayıtları değişmesin: KARVA_NO_INTEGRATION=1
@@ -647,9 +684,11 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, ui_ready, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
+            #[cfg(windows)]
+            integration::splash::close();
             crash::fatal(&format!("Başlatılamadı: {e}"));
             std::process::exit(1)
         })

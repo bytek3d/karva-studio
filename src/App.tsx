@@ -89,6 +89,8 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), bad ? 7000 : 2600);
   }, []);
 
+  useEffect(() => void api.uiReady().catch(() => {}), []);
+
   useEffect(() => {
     document.documentElement.className = dark ? "dark" : "light";
     localStorage.setItem("theme", dark ? "dark" : "light");
