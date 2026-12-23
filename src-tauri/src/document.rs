@@ -222,7 +222,8 @@ impl AppState {
         }
         let format = Format::from_path(&path).ok_or("Bu dosya türü desteklenmiyor")?;
         let file_size = std::fs::metadata(&path).map_err(|e| format!("Dosya açılamadı: {e}"))?.len();
-        let (objs, bad) = Self::read(&path, format)?;
+        let (mut objs, bad) = Self::read(&path, format)?;
+        objects::seat(&mut objs);
         let res = OpenResult {
             path: path.to_string_lossy().into_owned(),
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -837,7 +838,10 @@ mod tests {
         assert_eq!(o.objects[1].name, "torus_renkli");
         assert!(!o.objects[0].stats.has_colors || o.objects[1].stats.has_colors);
         assert!((o.stats.volume - r.stats.volume).abs() < 1.0);
-        assert!((o.stats.aabb.max[0] - r.stats.aabb.max[0]).abs() < 1e-3);
+        let c = o.stats.aabb.center();
+        // açılan dosya düzeni bozulmadan tablaya ortalanır ve oturur
+        assert!(c[0].abs() < 1e-3 && c[1].abs() < 1e-3 && o.stats.aabb.min[2].abs() < 1e-3);
+        assert!((o.stats.aabb.size()[0] - r.stats.aabb.size()[0]).abs() < 1e-3);
         let u = st.undo_redo(false).unwrap();
         assert_eq!((u.objects.len(), u.can_redo), (1, true));
     }

@@ -1,6 +1,6 @@
 //! Düzenleme işlemleri: arayüzden gelen istek -> mesh-core ops. Geri al/yinele belgede tutulur.
 
-use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, heal, hollow, imprint, join, pattern, remesh, repair, scan, sculpt, shapes, smooth, text, thicken, transform, wrap};
+use mesh_core::ops::{boolean, clay, color, connect, cut, decimate, deform, ends, heal, hollow, imprint, join, mend, pattern, plate, remesh, repair, scan, sculpt, shapes, smooth, text, thicken, transform, wrap};
 use mesh_core::Mesh;
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +22,7 @@ pub enum EditOp {
     FixNormals,
     FlipAll,
     /// `rim`: açık yüzeyin dış kenarı da kapanır (alanı olmayan eski projelerde öyleydi)
-    FillHoles { #[serde(default = "all")] rim: bool },
+    FillHoles { #[serde(default = "all")] rim: bool, /** > 0: yalnız uçlar bu kalınlıkla kapanır */ #[serde(default)] wall: f32 },
     RemoveSmallShells { percent: f32 },
     /// `keep`: bu açıdan (derece) keskin kenarlar yerinde kalır
     Smooth { iterations: u32, strength: f32, #[serde(default)] keep: Option<f32> },
@@ -40,6 +40,8 @@ pub enum EditOp {
     SplitObject,
     MergeObjects,
     Arrange,
+    /// tablaya sığan parçalara ayırır
+    SplitPlate(plate::Plate),
     /// `b` yoksa bütün gövdeler kaynaşır; `keep`: ikinci model tablada kalsın
     Boolean { kind: boolean::Kind, a: usize, b: Option<usize>, #[serde(default)] keep: bool },
     /// İnce duvarları en az `min` mm yapar
@@ -188,6 +190,8 @@ pub enum RegionAction {
     Paint { color: [u8; 4] },
     /// ayrı model yapar; `close` ise açılan yerler kapanır
     Separate { close: bool },
+    /// kırık yeri tamamlar
+    Mend { way: mend::Way },
 }
 
 /// [ilk, adet] çiftleri → yüz numaraları
@@ -217,11 +221,18 @@ pub struct OpReport {
     /// ince duvarların yüzeydeki oranı (0..1): önce, sonra
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thin: Option<(f32, f32)>,
+    /// kırık yerin nasıl tamamlandığı
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mended: Option<mend::Used>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plate: Option<plate::Report>,
 }
 
 impl OpReport {
     /// Birden çok modele uygulanan işlemin toplamı
     pub fn add(&mut self, o: OpReport) {
+        self.mended = o.mended.or(self.mended);
+        self.plate = o.plate.or(self.plate.take());
         if let Some(d) = o.detail {
             self.detail = Some(self.detail.map_or(d, |x| x.max(d)));
         }
@@ -234,6 +245,7 @@ impl OpReport {
             a.shells += b.shells;
             a.removed_shells += b.removed_shells;
             a.left_open += b.left_open;
+            a.closed_ends += b.closed_ends;
             a.untangled += b.untangled;
         }
         if let Some(b) = o.rebuilt {
@@ -275,8 +287,12 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
         EditOp::Repair { options } => r.repair = Some(repair::repair_with(m, options)),
         EditOp::FixNormals => r.count = Some(repair::fix_orientation(m)),
         EditOp::FlipAll => repair::flip_all(m),
-        EditOp::FillHoles { rim: true } => r.count = Some(repair::fill_holes(m, 100_000)),
-        EditOp::FillHoles { rim: false } => r.count = Some(repair::fill_inner_holes(m, f32::INFINITY).0),
+        EditOp::FillHoles { wall, .. } if *wall > 0.0 => {
+            let n = repair::fill_inner_holes(m, f32::INFINITY).0;
+            r.count = Some(n + ends::close_ends(m, *wall)?);
+        }
+        EditOp::FillHoles { rim: true, .. } => r.count = Some(repair::fill_holes(m, 100_000)),
+        EditOp::FillHoles { rim: false, .. } => r.count = Some(repair::fill_inner_holes(m, f32::INFINITY).0),
         EditOp::RemoveSmallShells { percent } => r.count = Some(repair::remove_small_shells(m, *percent)),
         EditOp::Smooth { iterations, strength, keep } => smooth::smooth_keep(m, *iterations, *strength, *keep),
         EditOp::Sharpen { amount } => smooth::sharpen(m, *amount),
@@ -325,6 +341,11 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
                 RegionAction::Remesh { edge } => remesh::remesh(m, *edge, &sel)?,
                 RegionAction::Decimate { ratio } => decimate::decimate_region(m, &sel, *ratio)?,
                 RegionAction::Paint { color } => heal::paint(m, &sel, *color)?,
+                RegionAction::Mend { way } => {
+                    let (x, used) = mend::mend(m, &sel, way)?;
+                    *m = x;
+                    r.mended = Some(used);
+                }
                 RegionAction::Separate { .. } => return Err("Geçersiz işlem".into()),
             }
         }
@@ -340,7 +361,7 @@ pub fn apply(m: &mut Mesh, op: &EditOp) -> Result<OpReport, String> {
             r.thin = Some((t.before, t.after));
             r.rebuilt = t.rebuilt;
         }
-        EditOp::AddShape(_) | EditOp::Duplicate { .. } | EditOp::RemoveObject | EditOp::SplitObject | EditOp::MergeObjects | EditOp::Arrange | EditOp::Boolean { .. } | EditOp::JoinFaces { .. } => return Err("Geçersiz işlem".into()),
+        EditOp::AddShape(_) | EditOp::Duplicate { .. } | EditOp::RemoveObject | EditOp::SplitObject | EditOp::MergeObjects | EditOp::Arrange | EditOp::SplitPlate(_) | EditOp::Boolean { .. } | EditOp::JoinFaces { .. } => return Err("Geçersiz işlem".into()),
     }
     // nokta bulutunda yüz yoktur; ona yalnız duruş işlemleri gelir (bkz. objects::apply)
     if m.faces.is_empty() && before > 0 {

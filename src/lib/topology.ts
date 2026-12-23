@@ -54,6 +54,14 @@ export class Topology {
     return out.set(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx).normalize();
   }
 
+  /** Yüzün ortası */
+  middle(f: number): THREE.Vector3 {
+    const { P, I } = this;
+    const out = new THREE.Vector3();
+    for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) out.setComponent(j, out.getComponent(j) + P[I[f * 3 + k] * 3 + j] / 3);
+    return out;
+  }
+
   /** Yüz `p` noktasına `r`den yakın mı */
   private near(f: number, p: THREE.Vector3, r: number): boolean {
     const { P, I, tri } = this;

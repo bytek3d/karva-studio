@@ -1,3 +1,4 @@
+import { plateOp, savedPlate } from "../components/PlatePanel";
 import * as THREE from "three";
 import guide from "./assistant-guide.md?raw";
 import { sideFaces, type EditOp, type LayerInfo, type MeshStats, type ObjectInfo, type ShapeKind, type Vec3 } from "./api";
@@ -216,8 +217,15 @@ const COMMANDS: Record<string, (c: Ctx) => EditOp | Promise<EditOp>> = {
   remove: (c) => (single(c), { op: "removeObject" }),
   split: (c) => (single(c), { op: "splitObject" }),
   merge: plain({ op: "mergeObjects" }),
-  repair: ({ a }) => ({ op: "repair", options: { weld: 0.001, clean: true, orient: true, holes: true, maxHole: 0, smallShells: 0, keepSurface: a.bool("keepSurface", false), closeRim: a.bool("closeRim", false) } }),
-  fillHoles: ({ a }) => ({ op: "fillHoles", rim: a.bool("closeRim", false) }),
+  splitPlate: (c) => {
+    single(c);
+    // verilmeyen ayar paneldeki son değerdir
+    const s = savedPlate();
+    const own = c.a.has("size") ? c.a.vec("size", 20, 5000) : null;
+    return plateOp({ ...s, ...(own ? { printer: "own", own } : {}), margin: c.a.num("margin", 0, 50, s.margin), joint: c.a.has("joint") ? c.a.one("joint", ["none", "pin", "dowel", "snap"] as const) : s.joint });
+  },
+  repair: ({ a }) => ({ op: "repair", options: { weld: 0.001, clean: true, orient: true, holes: true, maxHole: 0, smallShells: 0, keepSurface: a.bool("keepSurface", false), closeRim: a.bool("closeRim", false), rimWall: a.num("edgeWall", 0, 20, 0) } }),
+  fillHoles: ({ a }) => ({ op: "fillHoles", rim: a.bool("closeRim", false), wall: a.num("edgeWall", 0, 20, 0) }),
   fixNormals: plain({ op: "fixNormals" }),
   flipAll: plain({ op: "flipAll" }),
   removeSmallShells: ({ a }) => ({ op: "removeSmallShells", percent: a.num("percent", 1, 100, 5) }),

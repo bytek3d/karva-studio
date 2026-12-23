@@ -554,8 +554,8 @@ pub fn plan(m: &Mesh, normal: [f32; 3], offset: f32, k: &Connectors, auto: Optio
     })
 }
 
-/// Bağlantılı kesme
-pub fn cut_with(m: &Mesh, normal: [f32; 3], offset: f32, keep: Keep, k: &Connectors) -> Result<Mesh, String> {
+/// Bağlantılı kesme; parçalar yerinde kalır. Dönen: düzlemin altı, üstü ve ayrı pinler
+pub fn cut_parts(m: &Mesh, normal: [f32; 3], offset: f32, k: &Connectors) -> Result<(Mesh, Mesh, Vec<Mesh>), String> {
     k.check()?;
     let f = Frame::new(normal, offset, k.flip)?;
     let mut t = m.clone();
@@ -574,9 +574,15 @@ pub fn cut_with(m: &Mesh, normal: [f32; 3], offset: f32, keep: Keep, k: &Connect
         p.compact();
         p.transform(f.back, [0.0; 3]);
     }
+    Ok(if k.flip { (upper, lower, pins) } else { (lower, upper, pins) })
+}
+
+/// Bağlantılı kesme
+pub fn cut_with(m: &Mesh, normal: [f32; 3], offset: f32, keep: Keep, k: &Connectors) -> Result<Mesh, String> {
+    let (a, b, pins) = cut_parts(m, normal, offset, k)?;
+    let (parts, f) = ((a, b), Frame::new(normal, offset, k.flip)?);
     // pin yukarı baksın: destek istemez
     let pin_up = matches!(k.kind, Kind::Pin | Kind::Snap);
-    let parts = if k.flip { (upper, lower) } else { (lower, upper) };
     let mut out = match keep {
         Keep::Below => return Ok(parts.0),
         Keep::Above => return Ok(parts.1),

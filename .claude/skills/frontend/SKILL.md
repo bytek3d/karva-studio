@@ -80,3 +80,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Açık kenarlar: `lib/openEdges.ts` (kalın çizgi, renk modelin karşı tonu, arkadakiler soluk), `SceneOptions.openEdges`; `App` yalnız `stats.openEdges > 0` iken açar. Önizlemede ve parça sürüklenirken gizlenir.
 - Kesit: `scene.setSection({axis, pos, flip, raw})`; `flip: false` düzlemin **üstünü** gösterir, `true` altını. `raw` = Ham (içi boş), yoksa Dolu (iç yüzler düz renk; `aFlip` yüzleri ters duran modeli düzeltir). Gizlenen yan ve dolu kesit yüzeyi tıklanmaz (`hit`).
 - Katman kaydırıcısı `components/LayerSlider.tsx` (alt çubuktaki düğme, iki modda da); `section` ve `cut` araçları açıkken kapanır, aynı düzlemi kullanırlar. Dikey `range` yerine kendi `Track`i var: tarayıcınınki zor tutuluyor. Kesit değişikliğini üstten bakışla ekran görüntüsünde doğrula.
+- Kırığı tamamla: `MeshTools.tsx` `Mend` (`region` + `mend`). Çizim etkileşimi `scene.setInteraction({kind:"draw", center, onChange})`: düzlem ilk noktada sabitlenir, sürükleme serbest çizgi, tıklama köşe.
+- Tablaya böl: `components/PlatePanel.tsx`; yazıcı listesi `PRINTERS`, son ayar `localStorage` `plateSplit`. Listeye yalnız üretici sayfasında doğrulanan ölçü eklenir.
+- `scene.frameRelief`: önizleme modelden belirgin geniş yere yayılırsa kamera uzaklaşır, vazgeçince döner.
+- Şerit düğmesi 66 px: "Ağ ve onarım" sekmesi 1360 px'te ancak sığıyor; yeni araç eklerken taşmayı ölç.

@@ -43,6 +43,8 @@ export type Interaction =
   | { kind: "hole"; onPick: (p: Vec3) => void }
   /** tablaya oturacak yüzeyi seçme */
   | { kind: "rest"; list: Rest[]; onPick: (r: Rest) => void }
+  /** boşlukta çizim: `center`den geçen, bakışa dik düzlemde. Sürükleyince serbest çizgi, tıklayınca köşe eklenir */
+  | { kind: "draw"; center: Vec3; onChange: (points: Vec3[], dir: Vec3) => void }
   | { kind: "clay"; mode: ClayKind; radius: number; linked: boolean; /** bırakıldı; sonuç gelene kadar önizleme durur */ onStroke: (g: Grip) => Promise<boolean> }
   | null;
 
@@ -724,6 +726,7 @@ export class SceneView {
   setMesh(b: MeshBuffers, refit = true) {
     this.buffers = b;
     this.topo = null;
+    this.framed = false;
     this.setRelief(null);
     if (!this.stroke) this.clearStroke();
     this.setHighlight(null);
@@ -762,8 +765,25 @@ export class SceneView {
       this.relief = new THREE.Mesh(this.geometry(b), this.material);
       this.scene.add(this.relief);
     }
+    this.frameRelief(this.relief);
     this.showRelief(!!b);
   }
+  private framed = false;
+  /** Sonuç modelden belirgin büyük bir yere yayılıyorsa (ör. parçalar yan yana dizildi) kamera yönü aynı kalarak uzaklaşır */
+  private frameRelief(m: THREE.Mesh | null) {
+    const now = this.model?.geometry.boundingSphere;
+    const s = m ? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere) : this.framed ? now : null;
+    if (!s || !now || (m && s.center.distanceTo(now.center) + s.radius < 1.3 * now.radius)) return;
+    this.framed = !!m;
+    cancelAnimationFrame(this.turn);
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const dist = (s.radius / Math.sin(Math.min(fov, fov * this.camera.aspect) / 2)) * 1.08;
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.controls.target.copy(s.center);
+    this.camera.position.copy(s.center).addScaledVector(dir, dist);
+    this.controls.update();
+  }
+
   /** false: önizleme dururken özgün model gösterilir */
   showRelief(on: boolean) {
     const r = on && this.relief;
@@ -1008,13 +1028,14 @@ export class SceneView {
   setInteraction(i: Interaction) {
     if (!this.clay?.sent) this.clearClay();
     this.interaction = i;
+    if (i?.kind !== "draw") this.clearDrawing();
     this.showRests(i?.kind === "rest" ? i.list : []);
     this.stroke = null;
     this.clearStroke();
     this.hoverEvent = this.snapEvent = null;
     this.setHighlight(null);
     // boyarken sol tuş döndürmez; sağ tuş döndürür
-    this.controls.mouseButtons = i?.kind === "paint"
+    this.controls.mouseButtons = i?.kind === "paint" || i?.kind === "draw"
       ? { LEFT: -1 as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
       : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: i?.kind === "clay" ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
     this.brush.visible = this.grabLine.visible = false;
@@ -1256,7 +1277,46 @@ export class SceneView {
     label.style.transform = `translate(${((v.x + 1) / 2) * this.host.clientWidth}px, ${((1 - v.y) / 2) * this.host.clientHeight}px) translate(-50%, calc(-100% - 10px))`;
   }
 
+  // çizim: düzlem ilk noktada sabitlenir, sonra bakış dönse de aynı düzlemde sürer
+  private drawing: { plane: THREE.Plane; dir: THREE.Vector3; points: THREE.Vector3[]; line: THREE.Line } | null = null;
+  private drawFrom: { x: number; y: number } | null = null;
+  clearDrawing() {
+    if (this.drawing) {
+      this.scene.remove(this.drawing.line);
+      this.drawing.line.geometry.dispose();
+      (this.drawing.line.material as THREE.Material).dispose();
+    }
+    this.drawing = this.drawFrom = null;
+    this.dirty = true;
+  }
+  private drawTo(e: PointerEvent, center: Vec3) {
+    this.aim(e);
+    if (!this.drawing) {
+      const dir = this.camera.getWorldDirection(new THREE.Vector3());
+      // hazır bakışa yakınsa tam o yöne: çizilen kenar yüzlere paralel çıksın
+      for (const k of [0, 1, 2]) if (Math.abs(dir.getComponent(k)) > 0.985) dir.set(0, 0, 0).setComponent(k, Math.sign(this.camera.getWorldDirection(new THREE.Vector3()).getComponent(k)));
+      const line = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffa726, depthTest: false, transparent: true }));
+      line.renderOrder = 10;
+      line.frustumCulled = false;
+      this.scene.add(line);
+      this.drawing = { plane: new THREE.Plane().setFromNormalAndCoplanarPoint(dir, new THREE.Vector3(...center)), dir, points: [], line };
+    }
+    const d = this.drawing;
+    const p = this.raycaster.ray.intersectPlane(d.plane, new THREE.Vector3());
+    if (!p) return;
+    d.points.push(p);
+    d.line.geometry.dispose();
+    d.line.geometry = new THREE.BufferGeometry().setFromPoints(d.points);
+    this.dirty = true;
+  }
+
   private onDown(e: PointerEvent) {
+    if (this.interaction?.kind === "draw" && e.button === 0) {
+      cancelAnimationFrame(this.turn);
+      this.drawFrom = { x: e.clientX, y: e.clientY };
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+      return this.drawTo(e, this.interaction.center);
+    }
     cancelAnimationFrame(this.turn);
     if (e.button === 2) this.rightDown = { x: e.clientX, y: e.clientY };
     if (this.conn && e.button === 0) {
@@ -1337,6 +1397,11 @@ export class SceneView {
   }
 
   private onMove(e: PointerEvent) {
+    if (this.drawFrom && this.interaction?.kind === "draw") {
+      if (Math.hypot(e.clientX - this.drawFrom.x, e.clientY - this.drawFrom.y) < 5) return;
+      this.drawFrom = { x: e.clientX, y: e.clientY };
+      return this.drawTo(e, this.interaction.center);
+    }
     if (this.conn) {
       const d = this.connDrag;
       if (d && (d.moved ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4)) {
@@ -1449,6 +1514,12 @@ export class SceneView {
   }
 
   private onUp(e: PointerEvent) {
+    if (this.drawFrom && e.button === 0) {
+      this.drawFrom = null;
+      const d = this.drawing;
+      if (d && this.interaction?.kind === "draw") this.interaction.onChange(d.points.map((p) => p.toArray()), d.dir.toArray());
+      return;
+    }
     if (e.button === 2 && this.rightDown) {
       const d = Math.hypot(e.clientX - this.rightDown.x, e.clientY - this.rightDown.y);
       this.rightDown = null;

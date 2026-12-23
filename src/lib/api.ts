@@ -224,6 +224,8 @@ export interface RepairOptions {
   keepSurface?: boolean;
   /** açık yüzeyin (tarama) dış kenarı da kapatılır; yoksa true */
   closeRim?: boolean;
+  /** > 0: dış kenarın yalnız uçları bu kalınlıkla (mm) kapanır, içi boş kalır */
+  rimWall?: number;
 }
 
 export type EditOp =
@@ -231,7 +233,7 @@ export type EditOp =
   | { op: "mirror"; axis: number }
   | { op: "dropToPlate" | "center" | "place" | "autoOrient" | "fixNormals" | "flipAll" | "subdivide" | "clearColor" }
   /** `rim`: açık yüzeyin dış kenarı da kapanır */
-  | { op: "fillHoles"; rim: boolean }
+  | { op: "fillHoles"; rim: boolean; wall?: number }
   | { op: "repair"; options: RepairOptions }
   | { op: "layDir"; dir: Vec3; point: Vec3 }
   | { op: "layFlatFace" | "removeShell" | "keepShell"; face: number }
@@ -245,6 +247,7 @@ export type EditOp =
   | { op: "duplicate"; count: number }
   | { op: "boolean"; kind: "union" | "subtract" | "intersect"; a: number; b: number | null; keep?: boolean }
   | { op: "removeObject" | "splitObject" | "mergeObjects" | "arrange" }
+  | SplitPlate
   | { op: "hollow"; wall: number }
   | { op: "pushPull"; face: number; distance: number }
   | ({ op: "clay" } & Grip)
@@ -328,6 +331,14 @@ export interface PartPlace {
   turn?: [Vec3, Vec3, Vec3];
 }
 
+/** Tablaya sığan parçalara ayırma; `size`: kenar payı düşülmüş ölçü */
+export interface SplitPlate {
+  op: "splitPlate";
+  size: Vec3;
+  connectors: Connectors | null;
+  count: number;
+}
+
 export type RegionAction =
   | { kind: "heal" | "delete" | "flatten" }
   | { kind: "relax"; strength: number }
@@ -335,7 +346,11 @@ export type RegionAction =
   | { kind: "remesh"; edge: number }
   | { kind: "decimate"; ratio: number }
   | { kind: "paint"; color: Rgba }
-  | { kind: "separate"; close: boolean };
+  | { kind: "separate"; close: boolean }
+  | { kind: "mend"; way: MendWay };
+
+/** Kırık yeri tamamlama yolu; `points`: çizilen dış hat, `dir`: bakış yönü */
+export type MendWay = { kind: "auto" | "mirror" | "around" } | { kind: "draw"; points: Vec3[]; dir: Vec3 };
 
 /** İşlem katmanı (bkz. src-tauri/src/layers.rs) */
 export interface LayerInfo {
@@ -357,7 +372,11 @@ export interface EditResult {
   /** işlemden sonra seçili model; null: hepsi */
   selected: number | null;
   report: {
-    repair?: { welded: number; removedFaces: number; flipped: number; holes: number; shells: number; removedShells: number; untangled: number; leftOpen: number };
+    repair?: { welded: number; removedFaces: number; flipped: number; holes: number; shells: number; removedShells: number; untangled: number; leftOpen: number; closedEnds: number };
+    /** kırık yerin nasıl tamamlandığı */
+    mended?: "mirror" | "planes" | "around" | "draw";
+    /** tablaya bölme: eksen başına bölme, parça, bağlantı ve bağlantı sığmayan yüz sayısı */
+    plate?: { grid: number[]; parts: number; joints: number; bare: number };
     count?: number;
     faces?: [number, number];
     /** desen sığmadığı için kabalaşan ayrıntı (mm) */
@@ -397,6 +416,19 @@ export const fontList = () => invoke<string[]>("font_list");
 export const fontRead = (name: string) => invoke<ArrayBuffer>("font_read", { name });
 /** Bozuk görünen küçük yerlerin yüzleri */
 export const findDefects = (angle: number) => invoke<number[][]>("find_defects", { angle });
+/** Önizlemedeki "Uçları kapat" düğmesi: açık panel kendi seçimini değiştirir */
+export const RIM_EVENT = "karva-close-rim";
+
+/** Kenar ucunun hazır kalınlığı (mm) */
+export const RIM_WALL = 1;
+
+/** Onarım dış kenarı açık bıraktıysa uçlarını da kapatan aynı işlem; gerekmiyorsa null */
+export function withRim(op: EditOp, r: Pick<EditResult, "stats" | "report">): EditOp | undefined {
+  if (op.op === "repair" && r.report.repair?.leftOpen) return { ...op, options: { ...op.options, closeRim: true, rimWall: RIM_WALL } } as EditOp;
+  if (op.op === "fillHoles" && !op.rim && r.stats.openEdges) return { ...op, rim: true, wall: RIM_WALL };
+  return undefined;
+}
+
 /** Modelin tablaya oturabileceği yüzey: çevresi, dışa bakan yönü, üstündeki bir nokta */
 export interface Rest {
   outline: Vec3[];

@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { Lock, RotateCcw, Unlock, X } from "lucide-react";
 import { fmt, useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS, hexToRgba, toolById } from "../lib/tools";
-import { isCloud, planConnectors, restFaces, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3 } from "../lib/api";
+import { isCloud, planConnectors, restFaces, RIM_WALL, type Rest, type ConnectorPlan, type Connectors, type EditOp, type MeshStats, type SculptBrush, type Vec3 } from "../lib/api";
 import type { ClayKind } from "../lib/clay";
 import type { Hit, SceneView } from "../lib/scene";
 import { fmtNum } from "../lib/format";
@@ -12,10 +12,11 @@ import { ToolArt } from "./ToolArt";
 import { IconButton } from "./ui";
 import { Texture } from "./TexturePanel";
 import { Swatches } from "./Toolbox";
-import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, XYZ, ZERO } from "./controls";
-import { CloseHole, Defects, Heal, Reconstruct, Remesh, Repair, SelectFaces, Solidify } from "./MeshTools";
+import { Apply, Check, type Defaults, DefaultsContext, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, type Rim, RimChoice, Seg, SELECT, setAt, Slider, SmallBtn, useBrushKeys, useLatest, XYZ, ZERO } from "./controls";
+import { CloseHole, Defects, Heal, Reconstruct, Remesh, Repair, SelectFaces, Solidify, Mend } from "./MeshTools";
 import { Deform, Overhang, Section, Thickness } from "./InspectTools";
 import { memoKey, resumedOp } from "../lib/memo";
+import { PlateSplit } from "./PlatePanel";
 import { partKey, Shape, SvgPart, TextPart } from "./PartTools";
 
 // ---------------------------------------------------------------- araç seçenekleri
@@ -694,13 +695,12 @@ function JoinFaces({ stats, busy, run, view, done }: ToolProps) {
 
 function FillHoles({ stats, busy, run }: ToolProps) {
   const t = useT();
-  const [rim, setRim] = useState(false);
+  const [o, setO] = useState<{ rim: Rim; wall: number }>({ rim: "open", wall: RIM_WALL });
   return (
     <>
-      <Check label={t.repRim} value={rim} def={false} onChange={setRim} />
-      <Apply disabled={busy || !stats.openEdges} onClick={() => run({ op: "fillHoles", rim })} />
+      <RimChoice {...o} set={(p) => setO({ ...o, ...p })} />
+      <Apply disabled={busy || !stats.openEdges} onClick={() => run({ op: "fillHoles", rim: o.rim !== "open", wall: o.rim === "ends" ? o.wall : 0 })} />
       <Hint>{t.hintFillHoles}</Hint>
-      <Hint>{t.repRimTip}</Hint>
     </>
   );
 }
@@ -1081,6 +1081,10 @@ function Options({ id, ...p }: ToolProps & { id: string }) {
       return <FillShell {...p} />;
     case "heal":
       return <Heal {...p} />;
+    case "splitPlate":
+      return <PlateSplit {...p} />;
+    case "mend":
+      return <Mend {...p} />;
     case "defects":
       return <Defects {...p} />;
     case "closeHole":

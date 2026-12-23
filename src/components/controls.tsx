@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, type ReactNode } f
 import { Check as Tick, Eye, Minus, Plus, RotateCcw } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { AXES, AXIS_COLORS } from "../lib/tools";
-import type { MeshStats, Vec3 } from "../lib/api";
+import { RIM_EVENT, RIM_WALL, type MeshStats, type Vec3 } from "../lib/api";
 
 /** Ayar panelinin ortak denetimleri ve kancaları */
 
@@ -169,6 +169,33 @@ export function XYZ({ v, set, step = 1, onEnter }: { v: Vec3; set: (i: number, x
       ))}
     </div>
   );
+}
+
+export type Rim = "open" | "ends" | "full";
+/** Açık yüzeyin dış kenarı: açık kalsın, yalnız uçları kapansın ya da altı örtülsün */
+export function RimChoice({ rim, wall, set }: { rim: Rim; wall: number; set: (p: { rim?: Rim; wall?: number }) => void }) {
+  const t = useT();
+  useRimEvent(() => set({ rim: "ends" }));
+  return (
+    <>
+      <Field label={t.repRim}>
+        <Seg value={rim} def="open" label={t.repRim} options={[{ v: "open", label: t.rimOpen }, { v: "ends", label: t.rimEnds }, { v: "full", label: t.rimFull }]} onChange={(rim) => set({ rim })} />
+      </Field>
+      {rim === "ends" && <Slider label={t.rimWall} value={wall} def={RIM_WALL} onChange={(wall) => set({ wall })} min={0.4} max={5} step={0.1} unit=" mm" nudge={0.1} />}
+      <Hint>{rim === "open" ? t.repRimTip : rim === "ends" ? t.rimEndsTip : t.rimFullTip}</Hint>
+    </>
+  );
+}
+
+/** Önizlemede "Uçları kapat"a basılınca panelin seçimi de değişir */
+function useRimEvent(on: () => void) {
+  const f = useRef(on);
+  f.current = on;
+  useEffect(() => {
+    const go = () => f.current();
+    window.addEventListener(RIM_EVENT, go);
+    return () => window.removeEventListener(RIM_EVENT, go);
+  }, []);
 }
 
 export function SmallBtn({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {

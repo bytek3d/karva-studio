@@ -41,13 +41,15 @@ Aracın üzerinde bekleyince ne işe yaradığını çizimle anlatan ipucu açı
 | Grup | Araçlar |
 |---|---|
 | Bozuk alan | Bozuk yere tıklayın: çevresinin eğimine göre yeniden örülür. Bozukları bulup tek tek ya da topluca onarma, tek deliği tıklayarak kapatma |
+| Kırığı tamamla | Kırılan yüzeyi boyayın: eksik parça simetrik sağlam taraftan, çevredeki düz yüzlerden ya da sizin çiziminizden tamamlanır |
+| Tablaya böl | Büyük modeli seçilen yazıcının tablasına sığan, istenirse birbirine geçen parçalara ayırır; hazır yazıcı listesi ve özel ölçü |
 | Seçim | Fırça, kenarlarla sınırlı alan ya da parça seçimi; seçileni onar, yumuşat, düzleştir, kaldır/göm, yeniden ör, sadeleştir, boya, sil, ayrı model yap |
 | Ağ | Eşit üçgenlerle yeniden örme, tek kapalı gövde olarak baştan katılama ve kalınlaştırma |
 | Taramadan katı | Üçgeni olmayan nokta bulutunu kapalı gövdeye çevirir: her yanı taranmış, altı açık ya da tek yüzlü. Başıboş noktalar atılır, eksikler kapanır, renkler korunur |
 | Hazır şekil | Kutu, silindir, küre, koni, halka, rampa; tablaya ya da tıklanan yere |
 | Onarım | Otomatik onar (kaynak, bozuk yüz, yön, delik, manifold olmayan kenar), delikleri kapat, yüzleri düzelt, küçük parçaları sil, içini dışına çevir |
 | Yüzey | Yumuşat (Taubin), keskinleştir, sadeleştir (QEM), üçgenleri incelt |
-| Tablaya yerleştir | Yüzeyden yatır (modelin oturabileceği yüzeyler saydam gösterilir, tıklanan tablaya gelir), otomatik yönlendir, tablaya indir, tablada ortala |
+| Tablaya yerleştir | Yüzeyden yatır (modelin oturabileceği yüzeyler saydam gösterilir, tıklanan tablaya gelir), otomatik yönlendir, tablaya oturt, tablada ortala |
 | Dönüştür | Taşı, döndür (hızlı ±90°), ölçekle (mm/% ve birim dönüştürme: inç, cm, m), aynala |
 | Kes | Eksene dik ya da eğik düzlemle kes. Kesit kapatılır, delikli kesitler de desteklenir. Alt, üst ya da iki parça yan yana tutulabilir. |
 | Bağlantı | Kesilen parçalara pin, ayrı pin, tırnaklı geçme ya da M2–M8 vida yuvası (plastiğe diş, ısıl insert, somun). Yerler otomatik ya da kesite tıklayarak seçilir. |

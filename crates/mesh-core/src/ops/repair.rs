@@ -21,6 +21,8 @@ pub struct RepairReport {
     pub removed_shells: usize,
     /// açık bırakılan dış kenar
     pub left_open: usize,
+    /// uçları ince şeritle kapatılan dış kenar
+    pub closed_ends: usize,
 }
 
 /// Otomatik onarımın adımları; kapalı adım atlanır
@@ -42,11 +44,13 @@ pub struct RepairOptions {
     pub keep_surface: bool,
     /// yüzeyin bittiği dış kenar da (açık tarama) kapatılır; değilse yalnız içindeki delikler
     pub close_rim: bool,
+    /// > 0: dış kenarda yalnız uçlar bu kalınlıkla (mm) kapanır, içi boş kalır (`close_rim`in yerine geçer)
+    pub rim_wall: f32,
 }
 
 impl Default for RepairOptions {
     fn default() -> Self {
-        Self { weld: 1e-3, clean: true, orient: true, holes: true, max_hole: 0.0, small_shells: 0.0, keep_surface: false, close_rim: true }
+        Self { weld: 1e-3, clean: true, orient: true, holes: true, max_hole: 0.0, small_shells: 0.0, keep_surface: false, close_rim: true, rim_wall: 0.0 }
     }
 }
 
@@ -353,7 +357,7 @@ pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
     }
     let mut max = if o.max_hole > 0.0 { o.max_hole } else { f32::INFINITY };
     if o.holes {
-        if o.close_rim {
+        if o.close_rim && o.rim_wall <= 0.0 {
             r.holes = fill_holes_upto(m, 100_000, max);
         } else {
             (r.holes, r.left_open) = fill_inner_holes(m, max);
@@ -366,7 +370,7 @@ pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
         }
     }
     // düğüm çözme de delik kapatır: açık bırakılan dış kenara dokunmasın
-    if !o.close_rim {
+    if !o.close_rim || o.rim_wall > 0.0 {
         max = split_rims(m).1.iter().map(|l| hole_size(m, l) * 0.99).fold(max, f32::min);
     }
     if o.clean && o.holes && !o.keep_surface && super::untangle::tangled(m) > 0 {
@@ -379,6 +383,13 @@ pub fn repair_with(m: &mut Mesh, o: &RepairOptions) -> RepairReport {
     }
     if o.small_shells > 0.0 {
         r.removed_shells = remove_small_shells(m, o.small_shells);
+    }
+    if o.holes && o.rim_wall > 0.0 && r.left_open > 0 {
+        // kapatılamazsa kenar açık kalır, rapor da öyle der
+        if let Ok(n) = super::ends::close_ends(m, o.rim_wall) {
+            r.closed_ends = n;
+            r.left_open = 0;
+        }
     }
     r.shells = crate::stats::shell_count(m);
     r
@@ -483,7 +494,7 @@ mod tests {
         let mut open = cube();
         open.faces.remove(0);
         open.faces.remove(0);
-        let off = RepairOptions { weld: 0.0, clean: false, orient: false, holes: false, max_hole: 0.0, small_shells: 0.0, keep_surface: false, close_rim: true };
+        let off = RepairOptions { weld: 0.0, clean: false, orient: false, holes: false, max_hole: 0.0, small_shells: 0.0, keep_surface: false, close_rim: true, rim_wall: 0.0 };
         let mut m = open.clone();
         let r = repair_with(&mut m, &off);
         assert_eq!((r.holes, r.flipped, r.removed_faces, m.faces.len()), (0, 0, 0, 10));

@@ -390,7 +390,18 @@ export default function App() {
       if (rep.rebuilt) return fmt(t.repRebuilt, { d: rep.rebuilt.toFixed(2) });
       if (rep.repair) {
         const x = rep.repair;
-        return fmt(t.repRepair, { w: x.welded, r: x.removedFaces, f: x.flipped, h: x.holes }) + (x.removedShells ? `, ${fmt(t.repRemoved, { n: x.removedShells })}` : "") + (x.untangled ? `, ${fmt(t.repUntangled, { n: x.untangled })}` : "") + (x.leftOpen ? `, ${fmt(t.repLeftOpen, { n: x.leftOpen })}` : "");
+        // yalnız yapılanlar yazılır; açık kalan kenar başta, dar kutuda kesilmesin
+        const done: [string, number | undefined][] = [
+          [t.repLeftOpen, x.leftOpen],
+          [t.repEnds, x.closedEnds],
+          [t.repWelded, x.welded],
+          [t.repRemovedFaces, x.removedFaces],
+          [t.repFlipped, x.flipped],
+          [t.repHoles, x.holes],
+          [t.repRemoved, x.removedShells],
+          [t.repUntangled, x.untangled],
+        ];
+        return done.filter(([, n]) => n).map(([s, n]) => fmt(s, { n: n! })).join(", ") || t.repNothing;
       }
       const n = rep.count ?? 0;
       if (op.op === "fillHoles") return fmt(t.repHoles, { n });
@@ -399,6 +410,11 @@ export default function App() {
       if (op.op === "splitObject") return fmt(t.repSplit, { n });
       if (op.op === "boolean" && n) return fmt(t.repUnion, { n: n + 1 });
       if (op.op === "hollow") return fmt(t.repHollow, { n });
+      if (rep.plate) {
+        const { parts, joints, bare } = rep.plate;
+        return [fmt(t.repPlate, { n: parts }), joints && fmt(t.repJoints, { n: joints }), bare && op.op === "splitPlate" && op.connectors && fmt(t.repBare, { n: bare })].filter(Boolean).join(", ");
+      }
+      if (rep.mended) return { mirror: t.mendByMirror, planes: t.mendByPlanes, around: t.mendByAround, draw: t.mendByDraw }[rep.mended];
       if (op.op === "region" && op.action.kind === "heal") return fmt(t.repHeal, { n });
       if (op.op === "reconstruct") return fmt(t.scanDone, { n: faces.toLocaleString() });
       if (op.op === "closeHole") return fmt(t.repHoles, { n: 1 });
@@ -445,7 +461,7 @@ export default function App() {
         }
         if (!got || n !== p.n) return false;
         view()?.setRelief(got.buf);
-        setShown({ faces: [statsRef.current?.faces ?? 0, got.r.stats.faces], report: reportText(op, got.r.report, got.r.stats.faces), before: false });
+        setShown({ faces: [statsRef.current?.faces ?? 0, got.r.stats.faces], report: reportText(op, got.r.report, got.r.stats.faces), before: false, close: first === undefined ? api.withRim(op, got.r) : undefined });
         const ok = await new Promise<boolean>((done) => (waiting.current = done));
         waiting.current = null;
         setShown(null);
@@ -472,7 +488,7 @@ export default function App() {
           else forgetPart(layer);
         }
         // boyutu çok değiştiren işlemlerde kamera yeniden sığdırılır
-        await applyResult(r, !drag && ["cut", "scale", "autoOrient", "keepShell", "removeShell", "duplicate", "arrange", "reconstruct"].includes(op.op));
+        await applyResult(r, !drag && ["cut", "splitPlate", "scale", "autoOrient", "keepShell", "removeShell", "duplicate", "arrange", "reconstruct"].includes(op.op));
         const text = reportText(op, r.report, r.stats.faces);
         outcome.current.note = text;
         if (text) notify(text);
@@ -924,6 +940,11 @@ export default function App() {
                 }}
                 cancel={dropPreview}
                 apply={() => waiting.current?.(true)}
+                closeRim={(op) => {
+                  // paneldeki kutu da işaretlensin
+                  window.dispatchEvent(new Event(api.RIM_EVENT));
+                  void run(op);
+                }}
               />
             )}
 

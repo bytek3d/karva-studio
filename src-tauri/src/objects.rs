@@ -66,6 +66,16 @@ impl Object {
     }
 }
 
+/// Tabladakileri birlikte ortalar ve z = 0'a oturtur; aralarındaki düzen değişmez
+pub fn seat(objs: &mut [Object]) {
+    let Some(b) = total(objs).map(|s| s.aabb) else { return };
+    let c = b.center();
+    let t = [-c[0], -c[1], -b.min[2]];
+    if t.iter().all(|x| x.is_finite()) && t.iter().any(|x| x.abs() > 1e-4) {
+        objs.iter_mut().for_each(|o| *o = o.shifted(t));
+    }
+}
+
 pub fn info(objs: &[Object]) -> Vec<ObjectInfo> {
     objs.iter().map(|o| ObjectInfo { name: o.name.clone(), stats: o.stats.clone() }).collect()
 }
@@ -201,6 +211,14 @@ pub fn apply(objs: &mut Vec<Object>, op: &EditOp, target: Option<usize>) -> Resu
             replace(objs, i, parts);
             select = None;
             OpReport { count: Some(objs.len() + 1 - n), ..Default::default() }
+        }
+        EditOp::SplitPlate(o) => {
+            let i = need()?;
+            let (parts, report) = mesh_core::ops::plate::split(&objs[i].mesh, o)?;
+            replace(objs, i, parts);
+            select = None;
+            apply(objs, &EditOp::Arrange, None)?;
+            OpReport { plate: Some(report), ..Default::default() }
         }
         EditOp::MergeObjects => {
             if n < 2 {

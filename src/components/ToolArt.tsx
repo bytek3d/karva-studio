@@ -134,6 +134,19 @@ const ART: Record<string, ReactNode> = {
       {line("M16 2v28", INK, 1.4, "3 2.4")}
     </>
   ),
+  splitPlate: (
+    <>
+      <path d="M2 25h28" stroke={G} strokeWidth={3} strokeLinecap="round" />
+      <path d="M3 8h9v5h3v4h-3v5H3z" fill="var(--art-1)" stroke={INK} strokeLinejoin="round" />
+      <path d="M19 8h10v14H19v-5h3v-4h-3z" fill="var(--art-1)" stroke={INK} strokeLinejoin="round" />
+    </>
+  ),
+  mend: (
+    <>
+      <path d="M4 27V11l9-7h6l-2 5 4 3-3 4 5 3-2 8z" fill="var(--art-1)" stroke={INK} strokeLinejoin="round" />
+      <path d="M21 4h3l5 7v16h-6l2-8-5-3 3-4-4-3z" fill={G} stroke={INK} strokeLinejoin="round" strokeDasharray="2.500 1.500" />
+    </>
+  ),
   heal: (
     <>
       <path d="M2 24c4-6 7-8 14-8s10 2 14 8v6H2z" fill="var(--art-1)" stroke={INK} strokeLinejoin="round" />

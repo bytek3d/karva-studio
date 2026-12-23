@@ -3,11 +3,11 @@ import * as THREE from "three";
 import { fmt, useT } from "../lib/i18n";
 import { SELECT_MAX, selectLimit } from "../lib/limits";
 import { hexToRgba } from "../lib/tools";
-import { findDefects, isCloud, type MeshStats, type RepairOptions, type RegionAction, type Vec3 } from "../lib/api";
+import { findDefects, isCloud, RIM_WALL, type MendWay, type MeshStats, type RepairOptions, type RegionAction, type Vec3 } from "../lib/api";
 import { resumedOp } from "../lib/memo";
 import type { Hit } from "../lib/scene";
 import { toRanges } from "../lib/topology";
-import { Apply, Check, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, Slider, SmallBtn, useBrushKeys, useLatest } from "./controls";
+import { Apply, Check, dimsOf, EdgeAngle, Field, Hint, lastEdge, Num, Seg, Slider, SmallBtn, useBrushKeys, useLatest, type Rim, RimChoice } from "./controls";
 import type { ToolProps } from "./OptionsPanel";
 
 const diagOf = (s: MeshStats) => Math.hypot(...dimsOf(s)) || 1;
@@ -16,7 +16,7 @@ const meanEdge = (s: MeshStats) => Math.sqrt(s.area / Math.max(s.faces, 1) / 0.4
 const nice = (v: number) => +v.toPrecision(2);
 
 /** Son kullanılan onarım ayarı (oturum boyunca); kapalı adımın sayısı da hatırlanır */
-const REPAIR = { weld: true, tol: 0.001, clean: true, orient: true, holes: true, limit: false, maxHole: 10, small: false, percent: 5, keep: false, rim: false };
+const REPAIR = { weld: true, tol: 0.001, clean: true, orient: true, holes: true, limit: false, maxHole: 10, small: false, percent: 5, keep: false, rim: "open" as Rim, wall: RIM_WALL };
 let lastRepair = REPAIR;
 
 /** Otomatik onarım: önce sorunlar ve adımlar gösterilir, "Onar"a basınca uygulanır */
@@ -25,7 +25,7 @@ export function Repair({ stats, busy, run }: ToolProps) {
   const [o, setO] = useState(() => {
     const x = resumedOp("repair")?.options;
     if (!x) return lastRepair;
-    return { ...lastRepair, weld: x.weld > 0, tol: x.weld || lastRepair.tol, clean: x.clean, orient: x.orient, holes: x.holes, limit: x.maxHole > 0, maxHole: x.maxHole || lastRepair.maxHole, small: x.smallShells > 0, percent: x.smallShells || lastRepair.percent, keep: !!x.keepSurface, rim: x.closeRim ?? true };
+    return { ...lastRepair, weld: x.weld > 0, tol: x.weld || lastRepair.tol, clean: x.clean, orient: x.orient, holes: x.holes, limit: x.maxHole > 0, maxHole: x.maxHole || lastRepair.maxHole, small: x.smallShells > 0, percent: x.smallShells || lastRepair.percent, keep: !!x.keepSurface, rim: (x.rimWall ? "ends" : (x.closeRim ?? true) ? "full" : "open") as Rim, wall: x.rimWall || lastRepair.wall };
   });
   const set = (p: Partial<typeof o>) => setO((lastRepair = { ...o, ...p }));
   const issues = (
@@ -36,7 +36,7 @@ export function Repair({ stats, busy, run }: ToolProps) {
       [t.repDegenerate, stats.degenerateFaces],
     ] as [string, number][]
   ).filter((x) => x[1] > 0);
-  const check = (label: string, key: "weld" | "clean" | "orient" | "holes" | "limit" | "small" | "keep" | "rim") => <Check key={key} label={label} value={o[key]} onChange={(v) => set({ [key]: v })} def={REPAIR[key]} />;
+  const check = (label: string, key: "weld" | "clean" | "orient" | "holes" | "limit" | "small" | "keep") => <Check key={key} label={label} value={o[key]} onChange={(v) => set({ [key]: v })} def={REPAIR[key]} />;
   const options: RepairOptions = {
     weld: o.weld ? o.tol : 0,
     clean: o.clean,
@@ -45,7 +45,8 @@ export function Repair({ stats, busy, run }: ToolProps) {
     maxHole: o.holes && o.limit ? o.maxHole : 0,
     smallShells: o.small ? o.percent : 0,
     keepSurface: o.keep,
-    closeRim: o.holes && o.rim,
+    closeRim: o.holes && o.rim !== "open",
+    rimWall: o.holes && o.rim === "ends" ? o.wall : 0,
   };
   return (
     <>
@@ -66,8 +67,7 @@ export function Repair({ stats, busy, run }: ToolProps) {
       {check(t.repFaces2, "clean")}
       {check(t.repOrient, "orient")}
       {check(t.toolFillHoles, "holes")}
-      {o.holes && stats.openEdges > 0 && check(t.repRim, "rim")}
-      {o.holes && stats.openEdges > 0 && <Hint>{t.repRimTip}</Hint>}
+      {o.holes && stats.openEdges > 0 && <RimChoice rim={o.rim} wall={o.wall} set={set} />}
       {o.holes && check(t.repLimit, "limit")}
       {o.holes && o.limit && (
         <Field label={t.repMaxHole}>
@@ -78,6 +78,84 @@ export function Repair({ stats, busy, run }: ToolProps) {
       {o.small && <Slider label={t.optThreshold} value={o.percent} def={5} onChange={(percent) => set({ percent })} min={1} max={90} step={1} unit="%" />}
       <Apply disabled={busy || !(o.weld || o.clean || o.orient || o.holes || o.small)} onClick={() => run({ op: "repair", options })} />
       <Hint>{t.hintRepair}</Hint>
+    </>
+  );
+}
+
+/** Kırık ya da kopuk yeri tamamlar: önce kırık yüzey boyanır, sonra yol seçilir */
+export function Mend({ stats, busy, run, view }: ToolProps) {
+  const t = useT();
+  const diag = diagOf(stats);
+  const [min, max] = [Math.max(diag / 400, 0.1), Math.max(diag / 4, 1)];
+  const [radius, setRadius] = useState(() => nice(diag / 25));
+  const [way, setWay] = useState<MendWay["kind"]>("auto");
+  const [sel, setSel] = useState<Set<number>>(() => new Set());
+  const [step, setStep] = useState<"paint" | "sketch">("paint");
+  const [shape, setShape] = useState<{ points: Vec3[]; dir: Vec3 } | null>(null);
+  useBrushKeys(setRadius, min, max);
+  const sketch = way === "draw" && step === "sketch" && sel.size > 0;
+  useEffect(() => {
+    setSel(new Set());
+    setShape(null);
+    setStep("paint");
+  }, [stats]);
+  useEffect(() => view()?.setPicked(sel, "#e5484d", 0.6), [sel, view]);
+  useEffect(() => () => view()?.setPicked(null), [view]);
+  useEffect(() => {
+    const v = view();
+    if (!v) return;
+    if (sketch) {
+      const c = new THREE.Vector3();
+      for (const f of sel) c.add(v.faceHit(f)?.point ?? c);
+      v.setInteraction({ kind: "draw", center: c.divideScalar(sel.size).toArray(), onChange: (points, dir) => setShape({ points, dir }) });
+    } else {
+      v.setInteraction({
+        kind: "paint",
+        once: true,
+        radius,
+        color: [229, 72, 77],
+        onStroke: (pts, faces, e) => {
+          const topo = v.topology();
+          if (!topo) return;
+          setSel((s) => {
+            const out = new Set(s);
+            pts.forEach((q, i) => {
+              const at = new THREE.Vector3(...q);
+              for (const f of topo.blob(faces[i], at, radius)) {
+                // yandaki sağlam yüzeyin büyük üçgenleri fırçaya değdi diye alınmasın
+                if (f !== faces[i] && topo.middle(f).distanceTo(at) > radius) continue;
+                if (e.ctrlKey) out.delete(f);
+                else out.add(f);
+              }
+            });
+            return out;
+          });
+        },
+      });
+    }
+    return () => v.setInteraction(null);
+  }, [sketch, sel, radius, view]);
+  if (!view()?.topology()) return <Hint>{fmt(t.selTooBig, { n: selectLimit(), max: SELECT_MAX })}</Hint>;
+  const clear = () => {
+    if (sketch) {
+      view()?.clearDrawing();
+      setShape(null);
+    } else setSel(new Set());
+  };
+  const plan: MendWay | null = way !== "draw" ? { kind: way } : shape && shape.points.length > 2 ? { kind: "draw", ...shape } : null;
+  return (
+    <>
+      <Field label={t.mendWay}>
+        <Seg value={way} def="auto" label={t.mendWay} options={[{ v: "auto", label: t.mendAuto }, { v: "mirror", label: t.mendMirror }, { v: "around", label: t.mendAround }, { v: "draw", label: t.mendDraw }]} onChange={setWay} />
+      </Field>
+      <Hint>{{ auto: t.mendTipAuto, mirror: t.mendTipMirror, around: t.mendTipAround, draw: t.mendTipDraw }[way]}</Hint>
+      {way === "draw" && <Seg value={sketch ? "sketch" : "paint"} options={[{ v: "paint", label: t.mendPaint }, { v: "sketch", label: t.mendSketch }]} onChange={(s) => setStep(s as "paint" | "sketch")} />}
+      {!sketch && <Slider label={t.optHealSize} value={radius} def={nice(diag / 25)} onChange={setRadius} min={min} max={max} step={0.05} nudge={0.1} unit=" mm" />}
+      {!sketch && <Hint>{t.mendStep1}</Hint>}
+      <SmallBtn disabled={sketch ? !shape : !sel.size} onClick={clear}>
+        {t.mendClear}
+      </SmallBtn>
+      <Apply disabled={busy || !sel.size || !plan} onClick={() => run({ op: "region", ranges: toRanges(sel), action: { kind: "mend", way: plan! } })} />
     </>
   );
 }

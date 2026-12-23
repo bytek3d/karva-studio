@@ -25,6 +25,7 @@ const TOOLS: Partial<Record<EditOp["op"], string>> = {
   duplicate: "duplicate",
   repair: "repair",
   cut: "cut",
+  splitPlate: "splitPlate",
   fillColor: "fillColor",
   removeSmallShells: "removeShells",
   texture: "texture",

@@ -3,6 +3,9 @@
 pub mod arrange;
 pub mod boolean;
 pub(crate) mod cap;
+pub mod ends;
+pub mod mend;
+pub mod plate;
 pub mod clay;
 pub mod color;
 pub mod connect;

@@ -84,7 +84,7 @@ export const RIBBON: RibbonTab[] = [
           { id: "intersect", key: "toolIntersect", models: 2 },
         ],
       },
-      { key: "grpCut", tools: [{ id: "cut", key: "toolCut", shortcut: "c" }] },
+      { key: "grpCut", tools: [{ id: "cut", key: "toolCut", shortcut: "c" }, { id: "splitPlate", key: "toolSplitPlate" }] },
       {
         key: "grpShape",
         tools: [
@@ -107,6 +107,7 @@ export const RIBBON: RibbonTab[] = [
         key: "grpRepair",
         tools: [
           { id: "heal", key: "toolHeal", shortcut: "q" },
+          { id: "mend", key: "toolMend" },
           { id: "defects", key: "toolDefects" },
           { id: "closeHole", key: "toolCloseHole", shortcut: "o" },
           { id: "repair", key: "toolRepair" },

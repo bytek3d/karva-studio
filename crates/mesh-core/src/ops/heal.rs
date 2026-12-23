@@ -198,6 +198,7 @@ pub(crate) fn film_over(m: &mut Mesh, lps: &[(Vec<u32>, Rgba)]) {
 /// Kapağın (yüzler `from`dan, köşeler `old`dan sonra) yüzeye giren yerlerini dışarı iter. Yalnız kapağın iç köşeleri oynar.
 fn clear(m: &mut Mesh, from: usize, old: usize) {
     let vf = VertFaces::new(m.vertices.len(), &m.faces);
+    let start = m.vertices[old..].to_vec();
     let mut bad = super::boolean::crossing_list(m);
     for _ in 0..12 {
         if bad.is_empty() {
@@ -221,7 +222,11 @@ fn clear(m: &mut Mesh, from: usize, old: usize) {
                 k += 1.0;
             }
             let (n, by) = (normalize(n), 0.2 * e / k.max(1.0));
-            m.vertices[v as usize] = [0, 1, 2].map(|i| keep[v as usize][i] + n[i] * by);
+            let p = [0, 1, 2].map(|i| keep[v as usize][i] + n[i] * by);
+            // birikince kenarda topak olur: en çok bir kenar boyu
+            if crate::mesh::len(sub(p, start[v as usize - old])) <= e / k.max(1.0) {
+                m.vertices[v as usize] = p;
+            }
         }
         let now = super::boolean::crossing_list(m);
         if now.len() >= bad.len() {
