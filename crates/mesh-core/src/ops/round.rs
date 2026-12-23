@@ -125,7 +125,7 @@ fn fit(p: &[[f64; 2]]) -> Option<([f64; 2], f64)> {
 }
 
 /// Simetrik 3×3 matrisin özdeğerleri (küçükten büyüğe) ve vektörleri (Jacobi)
-fn eigen(mut a: [[f64; 3]; 3]) -> [(f64, V); 3] {
+pub(crate) fn eigen(mut a: [[f64; 3]; 3]) -> [(f64, V); 3] {
     let mut q = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.0f64]];
     for _ in 0..12 {
         for (i, j) in [(0, 1), (0, 2), (1, 2)] {

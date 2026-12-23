@@ -537,7 +537,7 @@ const describe = (r: RoundInfo) => ({ kind: r.hole ? "hole" : "shaft", diameter:
 const QUERIES: Record<string, (c: Ctx) => Promise<Info>> = {
   centres: async (c) => {
     const l = (await centreList()).filter(([i]) => c.target === null || i === c.target);
-    const line = ([i, x]: (typeof l)[number]) => JSON.stringify({ model: i + 1, kind: x.open ? "opening" : "face", shape: x.shape, size: x.shape === "round" ? round(x.size[0]) : x.size.map(round), ...(x.open && { depth: x.depth === null ? "through" : round(x.depth) }), at: x.at.map(round), normal: x.normal.map(round) });
+    const line = ([i, x]: (typeof l)[number]) => JSON.stringify({ model: i + 1, kind: x.open ? "opening" : "face", shape: x.shape, size: x.shape === "round" ? round(x.size[0]) : x.size.map(round), ...(x.open && { depth: x.depth === null ? "through" : round(x.depth), ...(x.rough && { rough: true }) }), at: x.at.map(round), normal: x.normal.map(round) });
     return { note: fmt(c.t.asCentres, { n: l.length }), data: l.length ? l.slice(0, 50).map(line).join(" ") + (l.length > 50 ? ` … toplam ${l.length}` : "") : "Merkezi bulunabilen açıklık ya da yüz yok" };
   },
   holes: async (c) => {

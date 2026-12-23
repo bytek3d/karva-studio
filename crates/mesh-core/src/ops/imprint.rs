@@ -298,15 +298,23 @@ pub(crate) fn cuts(before: &Mesh, after: &Mesh) -> bool {
 /// `drill` gibi; delik kenara ya da başka deliğe denk gelirse gövde çıkararak deler, kapalı olmayan modeli önce onarır.
 /// Dönen sayı: yüzey baştan örüldüyse ızgara adımı (bkz. `boolean_any`)
 pub fn drill_any(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, sides: usize) -> Result<Option<f32>, String> {
-    let first = match drill(m, p, n, dia, depth, sides) {
-        Ok(()) => return Ok(None),
+    let closed = |m: &Mesh| crate::stats::compute(m).watertight;
+    let mut quick = m.clone();
+    let first = match drill(&mut quick, p, n, dia, depth, sides) {
+        // çok ince üçgenlerde duvar açık kalabiliyor: o zaman gövde çıkarılır
+        Ok(()) if closed(&quick) || !closed(m) => {
+            *m = quick;
+            return Ok(None);
+        }
+        Ok(()) => "Delik örülemedi".to_string(),
         Err(e) if !(dia > 0.05 && depth.is_finite()) || n.iter().all(|x| x.abs() < 1e-9) => return Err(e),
         Err(e) => e,
     };
     let mut fixed = m.clone();
     super::repair::auto_repair(&mut fixed);
-    if drill(&mut fixed, p, n, dia, depth, sides).is_ok() {
-        *m = fixed;
+    let mut quick = fixed.clone();
+    if drill(&mut quick, p, n, dia, depth, sides).is_ok() && (closed(&quick) || !closed(&fixed)) {
+        *m = quick;
         return Ok(None);
     }
     let n = normalize(n);
@@ -329,6 +337,19 @@ pub fn drill_any(m: &mut Mesh, p: [f32; 3], n: [f32; 3], dia: f32, depth: f32, s
     let (out, h) = super::boolean::boolean_any(&fixed, &tool, super::boolean::Kind::Subtract).map_err(|_| first)?;
     if !cuts(&fixed, &out) {
         return Err(EMPTY.into());
+    }
+    let mut out = out;
+    if closed(&fixed) && !closed(&out) {
+        super::repair::auto_repair(&mut out);
+    }
+    // delik kenarında kopan kırıntılar
+    if crate::stats::compute(&out).shells > crate::stats::compute(&fixed).shells {
+        let parts = super::repair::split_solids(&out);
+        let mut keep = parts.iter().filter(|x| crate::stats::compute(x).volume.abs() > 0.5);
+        if let Some(mut w) = keep.next().cloned() {
+            keep.for_each(|x| super::append(&mut w, x));
+            out = w;
+        }
     }
     *m = out;
     Ok(h)

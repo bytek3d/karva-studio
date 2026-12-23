@@ -764,7 +764,8 @@ function Drill({ busy, run, view, toolHit, stale }: ToolProps) {
       <Check label={t.centreOn} value={centre} def={true} onChange={setCentre} />
       {mouth && <Value label={t.drFound}>{mouth.shape === "round" ? `Ø ${fmtNum(mouth.size[0], 2)} mm` : `${fmtNum(mouth.size[0], 2)} × ${fmtNum(mouth.size[1], 2)} mm`}</Value>}
       {canFill && <Check label={t.drFill} value={fill} def={false} onChange={setFill} />}
-      {tight && <Hint>{t.drLoose}</Hint>}
+      {mouth?.rough && !fill && <Hint>{t.drRough}</Hint>}
+      {tight && !mouth?.rough && <Hint>{t.drLoose}</Hint>}
       {half && <Hint>{t.drHalf}</Hint>}
       <Picks n={spots.length} last={() => change(spots.slice(0, -1))} none={() => change([])} />
       {last && <Apply disabled={busy || tight} onClick={() => drill(spots)} />}

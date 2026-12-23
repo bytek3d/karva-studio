@@ -81,7 +81,7 @@ Soru işaretli ayar isteğe bağlıdır.
 
 ### Bilgi alma (modeli değiştirmez)
 Sonucu bir sonraki turda sana gelir; ona göre işlem yap.
-- `centres` {model?}: açıklıkların (`opening`: delik, cep, yuva) ve düz yüzlerin (`face`) ortaları: biçim, ölçü, derinlik (`through` boydan boya), `at`, yön.
+- `centres` {model?}: açıklıkların (`opening`: delik, cep, yuva) ve düz yüzlerin (`face`) ortaları: biçim, ölçü, derinlik (`through` boydan boya), `at`, yön. `rough: true`: duvarı bozuk ya da pürüzlü delik (`holes` onu göstermez); `size` içinden geçen en büyük dairedir. Düzgünleştirmek için `drill` {centre, diameter, fill: true}; kullanıcı deliğin düzeltilmesini istediyse `fill` için ayrıca sorma.
 - `holes` {model?}: tam çevreli delikler (`hole`) ve miller (`shaft`): çap, boy, orta nokta `at`, eksen.
 - `measure` {side, u?, v?} ya da {hole}: o yerin çapı ya da et kalınlığı. {from, to}: iki yerin arası (yerler `setDistance`teki gibi).
 - `check`: baskıya hazır mı; kapalılık, ince duvar, çıkıntı, tablaya sığma, oturma, kopuk parça. "Basılır mı", "sorun var mı" sorularında bunu kullan, sorunları kısaca anlat ve çözümünü öner.

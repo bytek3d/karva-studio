@@ -2,6 +2,7 @@
 //! Yer seçen bütün araçlar aynı listeyi kullanır; liste model başına bir kez çıkarılır.
 
 use super::boundary_loops;
+use super::rough;
 use super::round::{self, Round};
 use super::triangulate::{basis_from, point_in_poly, project, signed_area, P2};
 use crate::mesh::{dot, len, normalize, sub, Mesh};
@@ -35,6 +36,8 @@ pub struct Centre {
     /// açıklıkta duvarın, yüzde yüzün kendisinin bir üçgeni
     pub face: u32,
     pub outline: Vec<P3>,
+    /// duvarı pürüzlü delik; `size` içinden geçen en büyük dairedir
+    pub rough: bool,
 }
 
 /// Çizginin biçimi, ortası ve ölçüsü
@@ -98,6 +101,8 @@ fn shape_of(p: &[P2]) -> Option<(Shape, P2, [f64; 2])> {
 
 /// Modeldeki açıklıkların ve düz yüzlerin merkezleri; en çok `max` tane
 pub fn centres(m: &Mesh, max: usize) -> Vec<Centre> {
+    let whole = rough::outward(m);
+    let m: &Mesh = &whole;
     let nb = neighbors(&m.faces);
     let far = len(m.aabb().size()) * 1e-5 + 0.002;
     let n: Vec<P3> = (0..m.faces.len()).map(|f| m.face_normal(f)).collect();
@@ -173,7 +178,7 @@ pub fn centres(m: &Mesh, max: usize) -> Vec<Centre> {
             }
             let at = [0, 1, 2].map(|k| o[k] + (c[0] * u[k] + c[1] * v[k]) as f32);
             let face = side.first().map_or(list[0], |s| if open && (s.0 as usize) < label.len() { s.0 } else { s.1 });
-            out.push(Centre { at, normal, shape, size: size.map(|x| x as f32), open, depth: None, face, outline: l.iter().map(|&i| m.vertices[i as usize]).collect() });
+            out.push(Centre { at, normal, shape, size: size.map(|x| x as f32), open, depth: None, face, outline: l.iter().map(|&i| m.vertices[i as usize]).collect(), rough: false });
         }
     }
     let near = Surface::new(m);
@@ -199,9 +204,28 @@ pub fn centres(m: &Mesh, max: usize) -> Vec<Centre> {
                             let (y, x) = (i as f64 * std::f64::consts::TAU / 48.0).sin_cos();
                             [0, 1, 2].map(|k| at[k] + r.radius * (x * u[k] + y * v[k]) as f32)
                         }).collect();
-                    out.push(Centre { at, normal, shape: Shape::Round, size: [2.0 * r.radius; 2], open: true, depth: down(at, normal), face: r.faces[0], outline });
+                    out.push(Centre { at, normal, shape: Shape::Round, size: [2.0 * r.radius; 2], open: true, depth: down(at, normal), face: r.faces[0], outline, rough: false });
                 }
             }
+        }
+    }
+    // kenarı ve duvarı bozuk delikler (tarama, elle oyulmuş)
+    for b in rough::all(m, &near) {
+        for (at, normal, wide) in b.mouths() {
+            let known = out.iter().any(|c| {
+                let d = sub(c.at, at);
+                let h = dot(d, normal);
+                c.open && dot(c.normal, normal) > 0.9 && h.abs() < 3.0 * wide && len([0, 1, 2].map(|k| d[k] - normal[k] * h)) < 0.5 * c.size[0].max(c.size[1]).max(b.clear)
+            });
+            if known {
+                continue;
+            }
+            let (u, v, _) = basis_from(normal.map(f64::from));
+            let outline = (0..48).map(|i| {
+                    let (y, x) = (i as f64 * std::f64::consts::TAU / 48.0).sin_cos();
+                    [0, 1, 2].map(|k| at[k] + wide * (x * u[k] + y * v[k]) as f32)
+                }).collect();
+            out.push(Centre { at, normal, shape: Shape::Round, size: [2.0 * b.clear; 2], open: true, depth: b.depth(), face: b.face, outline, rough: true });
         }
     }
     // çok fazlaysa açıklıklar ve büyükler kalır
@@ -238,7 +262,7 @@ pub fn bore(m: &Mesh, p: P3, n: P3) -> Option<(Round, f32)> {
 
 /// Ağzının ortası `p`de olan yuvarlak deliği doldurur: duvarı (kör delikte tabanı da) silinir, ağızları düz kapanır
 pub fn fill(m: &mut Mesh, p: P3, n: P3) -> Result<(), String> {
-    let (r, _) = bore(m, p, n).ok_or("Burada doldurulacak yuvarlak bir delik yok")?;
+    let Some((r, _)) = bore(m, p, n) else { return rough::fill(m, p, n) };
     let nb = neighbors(&m.faces);
     let mut del = vec![false; m.faces.len()];
     r.faces.iter().for_each(|&f| del[f as usize] = true);
@@ -298,13 +322,18 @@ pub fn first_wall(m: &Mesh, p: P3, n: P3, r: f32) -> Option<f32> {
         let d = s.exit(q, back);
         (d.is_finite() && d < s.enter(q, back)).then_some(d)
     };
-    look(p).or_else(|| {
-        let (u, v, _) = basis_from(n.map(f64::from));
-        (0..16).filter_map(|i| {
-                let (y, x) = (i as f64 * std::f64::consts::TAU / 16.0).sin_cos();
-                look([0, 1, 2].map(|k| p[k] + r * (x * u[k] + y * v[k]) as f32))
-            }).max_by(f32::total_cmp)
-    })
+    // ağzı çukur delikte halka da boşlukta kalır: hemen alttaki duvara inilir
+    let below = |q: P3| {
+        let e = s.enter(q, back);
+        let q = [0, 1, 2].map(|k| q[k] - n[k] * (e + 0.01));
+        (e < 4.0 * r).then(|| e + 0.01 + s.exit(q, back)).filter(|d| d.is_finite())
+    };
+    let (u, v, _) = basis_from(n.map(f64::from));
+    let round: Vec<P3> = (0..16).map(|i| {
+            let (y, x) = (i as f64 * std::f64::consts::TAU / 16.0).sin_cos();
+            [0, 1, 2].map(|k| p[k] + r * (x * u[k] + y * v[k]) as f32)
+        }).collect();
+    look(p).or_else(|| round.iter().filter_map(|&q| look(q)).max_by(f32::total_cmp)).or_else(|| round.iter().filter_map(|&q| below(q)).max_by(f32::total_cmp))
 }
 
 #[cfg(test)]

@@ -26,6 +26,7 @@ pub mod remesh;
 pub mod repair;
 pub mod rests;
 pub mod scan;
+pub mod rough;
 pub mod round;
 pub mod sculpt;
 pub mod shapes;

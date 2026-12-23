@@ -617,6 +617,8 @@ export interface Centre {
   depth: number | null;
   face: number;
   outline: Vec3[];
+  /** duvarı pürüzlü delik; `size` içinden geçen en büyük dairedir */
+  rough: boolean;
 }
 /** (model sırası, merkez) */
 export const centreList = () => invoke<[number, Centre][]>("centre_list");

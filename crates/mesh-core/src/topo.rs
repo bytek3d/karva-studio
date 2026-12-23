@@ -174,10 +174,23 @@ impl Surface {
         if dot(h, n) < -0.7 * len(h) { d } else { f32::INFINITY }
     }
 
+    /// Işının `max` içinde değdiği ilk yüz, hangi yöne bakarsa baksın: uzaklık, yüzün yönü, yüzün önünden mi değdi
+    pub fn look(&self, p: [f32; 3], dir: [f32; 3], max: f32) -> Option<(f32, [f32; 3], bool)> {
+        use crate::mesh::{cross, normalize, sub};
+        let (a, b) = (self.reach(p, dir, -1.0, max), self.reach(p, dir, 1.0, max));
+        let front = a.0 <= b.0;
+        let (d, f) = if front { a } else { b };
+        let t = self.tris.get(f)?;
+        Some((d, normalize(cross(sub(t[1], t[0]), sub(t[2], t[0]))), front))
+    }
+
     /// `side` 1: gövdeden çıkılan, -1: gövdeye girilen ilk yüz
     fn shoot(&self, p: [f32; 3], dir: [f32; 3], side: f32) -> (f32, usize) {
+        self.reach(p, dir, side, f32::INFINITY)
+    }
+    fn reach(&self, p: [f32; 3], dir: [f32; 3], side: f32, max: f32) -> (f32, usize) {
         use crate::mesh::{cross, dot, sub};
-        let (mut best, mut at) = (f32::INFINITY, usize::MAX);
+        let (mut best, mut at) = (max, usize::MAX);
         if self.tris.is_empty() {
             return (best, at);
         }

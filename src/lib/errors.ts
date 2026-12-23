@@ -88,6 +88,7 @@ const EN: [string, string][] = [
   ["Geçersiz destek ölçüsü", "Invalid support size"],
   ["Geçersiz diş ölçüsü", "Invalid thread size"],
   ["Diş örülemedi", "Could not build the thread"],
+  ["Delik örülemedi", "Could not build the hole"],
   ["Burada diş açılacak tam yuvarlak bir mil ya da delik yok", "There is no fully round shaft or hole here to thread"],
   ["Deliğin iki ucu da kapalı, diş açılamaz", "Both ends of the hole are closed, so it cannot be threaded"],
   ["Milin duvarı bu dişe ince geliyor. Daha büyük çap ya da daha küçük adım deneyin.", "The shaft wall is too thin for this thread. Try a larger diameter or a smaller pitch."],
