@@ -97,3 +97,4 @@ Kullanıcı "3B işleri kolaylaştıran tam teşekküllü bir yapı" istiyor (20
 - 2026-12-23: macOS desteği kaldırıldı (kod, paket ayarı, CI, belgeler); hedef Windows, Linux deneme amaçlı.
 - 2026-12-23 (15): Vida dişi aracı: milin dışına (erkek) ve deliğin içine (dişi), baştan sona ya da uçtan, geçme payı (sıkı/normal/gevşek), standartlar (metrik normal/ince, UNC, UNF, BSW, boru G, trapez Tr, elle); ajan komutu `thread`. Gerçek baskıyla denenmedi; konik boru dişi (NPT, R), sol diş ve çok ağızlı vida yok. Yeni sürüm çıkmadı.
 - 2026-12-23 (16): pürüzlü deliğin merkezine oturma, doldurup düzgün delme; açık modelde delme hatası. İçinde kalıntı olan delikte merkez ancak bir kez delinince bulunur; o ikinci delmede çevre yüzeyde hafif çizgilenme görüldü, nedeni araştırılmadı.
+- 2026-12-24: 0.5.0 (Windows ve Linux): vida dişi (erkek/dişi, standartlar, geçme payı), açık modelde delme düzeltmesi, pürüzlü delik.
