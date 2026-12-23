@@ -92,6 +92,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.className = dark ? "dark" : "light";
     localStorage.setItem("theme", dark ? "dark" : "light");
+    api.setTheme(!dark).catch(() => {});
     setSceneOpts((o) => ({ ...o, dark }));
   }, [dark]);
 

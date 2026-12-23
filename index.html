@@ -4,9 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Karva Studio</title>
+    <script src="/theme.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- program yüklenene dek görünen açılış; React ilk çizimde yerine geçer -->
+    <div id="root">
+      <div class="boot">
+        <img src="/src/assets/logo.png" width="64" height="64" alt="" />
+        <b>Karva Studio</b>
+        <i></i>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

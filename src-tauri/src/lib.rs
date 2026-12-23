@@ -13,6 +13,7 @@ mod layers;
 mod slicers;
 mod step_convert;
 
+use tauri::window::Color;
 use document::{AppState, OpenResult};
 use mesh_core::io::{Format, SaveOptions};
 use mesh_core::stats::MeshStats;
@@ -181,6 +182,31 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
 #[tauri::command]
 fn integration_status() -> integration::IntegrationStatus {
     integration::status()
+}
+
+/// Son tema burada durur: pencere, arayüzün kendi kaydı okunamadan önce açılır
+fn theme_file() -> PathBuf {
+    match std::env::var_os("KARVA_DATA") {
+        Some(d) => PathBuf::from(d).join("theme"),
+        None => crash::log_path().with_file_name("karva-theme"),
+    }
+}
+
+fn light_theme() -> bool {
+    std::fs::read(theme_file()).is_ok_and(|t| t == b"light")
+}
+
+/// Başlık çubuğu ve sayfa çizilmeden önceki boş görüntü sistemin değil uygulamanın temasında olsun
+fn window_theme(light: bool) -> tauri::Theme {
+    if light { tauri::Theme::Light } else { tauri::Theme::Dark }
+}
+
+#[tauri::command]
+fn set_theme(window: tauri::WebviewWindow, light: bool) {
+    let _ = window.set_theme(Some(window_theme(light)));
+    if light != light_theme() {
+        let _ = std::fs::write(theme_file(), if light { "light" } else { "dark" });
+    }
 }
 
 /// Arayüz dili: Gezgin önizleme paneli de bunu kullanır
@@ -607,7 +633,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new(launch_file))
-        .setup(|_| {
+        .setup(|app| {
+            // pencere, arayüz yüklenene dek beyaz değil temanın renginde durur; hemen gösterilirse ilk kare beyaz çıkar
+            let conf = app.config().app.windows[0].clone();
+            let light = light_theme();
+            let c = if light { Color(0xec, 0xee, 0xf0, 255) } else { Color(0x1c, 0x1d, 0x20, 255) };
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?.background_color(c).theme(Some(window_theme(light))).visible(false).build()?.show()?;
             crash::log("pencere kuruldu");
             // exe taşındıysa kayıtları düzelt, önizleme ajanını başlat (arka planda)
             // deneme sırasında kurulu kopyanın kayıtları değişmesin: KARVA_NO_INTEGRATION=1
@@ -616,7 +647,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
+        .invoke_handler(tauri::generate_handler![launch_info, pc_info, open_release, open_log, log_ui, open_file, mesh_buffer, mesh_stats, save_file, save_png, integration_status, integration_set, set_language, set_theme, slicer_list, slicer_set, slicer_open, send_to_slicer, assistant_list, assistant_ask, assistant_login, assistant_stop, edit_mesh, preview_edit, preview_buffer, drop_preview, save_project, set_layer, hold_layer, release_layer, edit_layer, cancel_work, find_defects, side_faces, rest_faces, add_files, plan_connectors, plan_plate, part_mesh, wall_thickness, font_list, font_read, undo_redo, close_file])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             crash::fatal(&format!("Başlatılamadı: {e}"));

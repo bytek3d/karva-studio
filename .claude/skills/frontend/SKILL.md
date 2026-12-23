@@ -93,3 +93,7 @@ description: Karva Studio arayüzü (React 19 + Three.js + Tailwind 4) yapısı,
 - Arka uç hataları Türkçe yazılır, `lib/errors.ts` İngilizceye çevirir (`api.ts` `invoke` sarmalı; `@tauri-apps/api/core`dan doğrudan `invoke` çağırma). Eksik çeviriyi `errors_are_translated` testi yakalar.
 - Sayı: `format.ts` `fmtNum/fmtInt/fmtShort`; `toLocaleString()` kullanma, sistem bölgesine uyar.
 - README İngilizcedir, Türkçesi `README.tr.md`; ikisi birlikte güncellenir. Görüntüler `docs/images/{en,tr}-*.png`, uygulama 1360×860'ta `--lang=en-US|tr-TR` ile açılıp alınır.
+
+## Açılış (2026-12-23)
+- Beyaz ekran olmasın: `index.html` `.boot` açılış görüntüsü (React ilk çizimde siler), `public/theme.js` temayı ilk çizimden önce koyar. Pencereyi `lib.rs` `setup` kurar (`tauri.conf.json` `create: false`): gizli kurulur, arka plan ve pencere teması `light_theme()`den gelir, sonra gösterilir. Hemen gösterilirse ilk kare beyaz çıkar.
+- Tema değişince `api.setTheme` → `%LOCALAPPDATA%/KarvaStudio/karva-theme` (denemede `KARVA_DATA` klasörü) ve başlık çubuğu. `--color-bg` değişirse `lib.rs`teki iki rengi de değiştir.

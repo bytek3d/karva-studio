@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Karva Studio",
         "width": 1360,
         "height": 860,

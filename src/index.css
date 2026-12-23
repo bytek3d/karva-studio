@@ -104,3 +104,36 @@ html.light .viewport-bg {
 .spin {
   animation: spin 0.9s linear infinite;
 }
+
+/* açılış ekranı (index.html) */
+.boot {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 18px;
+}
+.boot i {
+  width: 140px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-panel2);
+}
+.boot i::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--color-accent);
+  animation: boot 1s ease-in-out infinite alternate;
+}
+@keyframes boot {
+  to {
+    transform: translateX(150%);
+  }
+}

@@ -89,6 +89,8 @@ export const WRITE_FORMATS: { id: Format; label: string; color: boolean; ascii: 
 export const launchInfo = () => invoke<LaunchInfo>("launch_info");
 /** Gezgin'deki önizleme paneli de aynı dili kullansın */
 export const setLanguage = (lang: string) => invoke<void>("set_language", { lang });
+/** Sonraki açılışta pencere bu temanın renginde başlar */
+export const setTheme = (light: boolean) => invoke<void>("set_theme", { light });
 export const openLog = () => invoke<void>("open_log");
 export const logUi = (text: string) => invoke<void>("log_ui", { text });
 export const openRelease = (tag: string) => invoke<void>("open_release", { tag });
